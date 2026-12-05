@@ -1,0 +1,142 @@
+# Database Migration Guide
+
+## Configuration
+
+`drizzle.config.ts` is intentionally restricted to the Better Auth schema:
+
+- `schema: ["./src/db/auth-schema.ts"]`
+- `schemaFilter: ["auth"]`
+
+It reads only `OEG_STAGING_DATABASE_URL` (never `DATABASE_URL`) and requires the
+approved Neon staging hostname, database `neondb`, and `sslmode=require`. Do not
+use this configuration to generate business-schema migrations: it excludes the
+`public` business tables.
+
+## Migration inventory and reconciliation status (0000–0004)
+
+Hashes are SHA-256 of the file bytes (Drizzle's `hash` is the SHA-256 of the
+entire `.sql` file). The staging ledger and journal are now consistent: `0002`,
+`0003`, and `0004` were registered in `drizzle.__drizzle_migrations` and the
+journal **without** re-running their SQL, and `0002`/`0003`/`0004` are applied
+on staging.
+
+| File | SHA-256 | Schema | Journal (`_journal.json`) | Staging ledger | Schema evidence | Recommendation | Risk |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| `0000_common_gauntlet.sql` | `1bc233a0…91991` | `auth` | idx 0, when `1796237554678` | applied | `auth.*` tables exist | Keep as-is | low |
+| `0001_organization_scope.sql` | `7c6e6a9f…ea1a` | `public` | idx 1, when `1796250454966` | applied | seven business tables have `organization_id` + constraints | Keep as-is | low |
+| `0002_opportunities_and_follow_ups.sql` | `af8a574b…e4a7` | `public` | idx 2, when `1796250600000` | recorded | `opportunities` and `follow_ups` exist in staging | Registered; do **not** re-run | low |
+| `0003_auth_rate_limits.sql` | `00a2bcf6…36f9` | `auth` | idx 3, when `1796251200000` | recorded | `auth.rate_limits` exists in staging | Registered; do **not** re-run | low |
+| `0004_rls_tenant_isolation.sql` | `4af0fce2…cae53` | `public` | idx 4, when `1796251800000` | applied | all 9 tables ENABLE+FORCE RLS, 4 policies each | Applied on staging; apply to production via a reviewed procedure | medium |
+
+## Statement-level analysis of `0002` and `0003`
+
+Both files are written with `CREATE TABLE IF NOT EXISTS` and
+`CREATE INDEX IF NOT EXISTS`, so every statement is already satisfied by the
+live staging schema; re-running them is a no-op but is explicitly not required.
+
+`0002_opportunities_and_follow_ups.sql`
+
+| Statement | Status | Evidence |
+| --- | --- | --- |
+| `CREATE TABLE IF NOT EXISTS public.opportunities` (+ its inline checks, unique, composite FKs) | Applied | table present in staging |
+| `CREATE INDEX IF NOT EXISTS opportunities_organization_id_index / _account_id_index / _division_id_index` | Presumed applied (created with the table) | table present; per-index catalog check pending |
+| `CREATE TABLE IF NOT EXISTS public.follow_ups` (+ its inline checks, unique, composite FK) | Applied | table present in staging |
+| `CREATE INDEX IF NOT EXISTS follow_ups_organization_id_index / _account_id_index` | Presumed applied | table present; per-index catalog check pending |
+
+`0003_auth_rate_limits.sql`
+
+| Statement | Status | Evidence |
+| --- | --- | --- |
+| `CREATE TABLE IF NOT EXISTS auth.rate_limits` (+ unique key on `key`) | Applied | table present in staging |
+
+Nothing is missing and nothing differs at the table level. The only gap is
+bookkeeping: neither file is registered in the journal nor recorded in the
+ledger. A read-only catalog check (`pg_indexes`, `pg_constraint`) can confirm the
+per-index detail before final sign-off; it is not required to register the files,
+because the statements are already idempotent.
+
+## Journal repair and safe timestamp / index sequencing
+
+The journal and the ledger must be made consistent **without** re-running the
+already-applied SQL. The migrator only applies a journal entry when the largest
+recorded `created_at` is strictly less than the entry's `when`, so recording the
+matching ledger rows makes `drizzle-kit migrate` a no-op for `0002`/`0003`.
+
+Proposed journal entries (insert after idx 1, strict `when` ordering):
+
+| idx | tag | when |
+| --- | --- | --- |
+| 2 | `0002_opportunities_and_follow_ups` | `1796250600000` |
+| 3 | `0003_auth_rate_limits` | `1796251200000` |
+| 4 | `0004_rls_tenant_isolation` (when approved) | `1796251800000` |
+
+Exact journal entries to append:
+
+```json
+{ "idx": 2, "version": "7", "when": 1796250600000, "tag": "0002_opportunities_and_follow_ups", "breakpoints": true },
+{ "idx": 3, "version": "7", "when": 1796251200000, "tag": "0003_auth_rate_limits", "breakpoints": true }
+```
+
+Matching ledger rows (run only after approval; uses the file hashes above and
+does not execute any migration SQL):
+
+```sql
+INSERT INTO drizzle.__drizzle_migrations (hash, created_at) VALUES
+  ('af8a574bbb506c7902c1657e30a064245d6f8ada2b0e25f5bda75fd44fa7e4a7', 1796250600000),
+  ('00a2bcf69198b7b5895526d17992b6ff1708d61995f71291656e6d31946e36f9', 1796251200000);
+```
+
+### Hazard 1 — generated timestamps are earlier than the journal
+
+`drizzle-kit generate` stamps each new entry with `Date.now()`, which is roughly
+`1.76 × 10¹²` today — **less** than the existing journal values
+(`1.796 × 10¹²`). Because the migrator's gate is `lastCreatedAt < entry.when`,
+a freshly generated migration would be skipped. After any future `generate`,
+manually raise the new entry's `when` above the current maximum (journal and
+ledger), keeping index order.
+
+### Hazard 2 — index sequencing vs. the RLS draft
+
+`drizzle-kit generate` derives the next file index from `journal.entries.length`.
+With only two entries it would mint `0002_*`, colliding with the existing
+`0002` file. Registering `0002`/`0003` (idx 2/3) makes the next generated index
+`0004`. Because the RLS migration is intended to be the next real migration and
+already uses the `0004` prefix, promote the draft to
+`0004_rls_tenant_isolation.sql` and add journal idx 4 — do not let `generate`
+mint a competing `0004`.
+
+### Hazard 3 — snapshot chain is incomplete
+
+Snapshots exist only for `0000` and `0001`; `0002_snapshot.json` and
+`0003_snapshot.json` are absent, so `drizzle-kit generate` would diff the live
+schema against the `0001` snapshot and re-emit `CREATE TABLE "opportunities"`
+(without `IF NOT EXISTS`) and `auth.rate_limits`. Until the snapshot chain is
+rebuilt, hand-author migrations (as `0000`–`0004` already are) and do not rely on
+`generate`. Rebuilding snapshots is a separate, reviewed task.
+
+### Do not
+
+- Do not re-run `0002`/`0003` SQL merely because they are missing from the
+  ledger.
+- Do not add journal entries without the matching ledger rows (or vice versa).
+- Do not run `drizzle-kit migrate` against staging or production without
+  approval.
+
+## Rules for any migration
+
+1. Generate offline; never treat generated output as proof of live equivalence.
+2. Read every statement and remove anything unrelated or destructive.
+3. Confirm compatibility with existing rows (especially nullable
+   `organization_id` and the `NOT VALID` checks).
+4. Keep the journal `when` values strictly increasing and above the largest
+   ledger `created_at`.
+5. Document the purpose, risk, and reverse.
+6. Do not execute against any database — staging or production — without
+   explicit approval. Review `docs/production/rollback.md` first.
+
+## Legacy rows and nullability
+
+The seven `organization_id` columns stay nullable. Do not validate the
+`NOT VALID` checks or add `NOT NULL` until every legacy row has verified
+ownership established from trusted evidence. Do not invent owners and do not
+expose legacy rows through tenant APIs in the meantime.

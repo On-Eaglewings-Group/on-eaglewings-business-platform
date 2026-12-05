@@ -6,18 +6,29 @@
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
-    "lint": "eslint"
+    "lint": "eslint src scripts next.config.ts drizzle.config.ts",
+    "test": "node --experimental-strip-types --test scripts/bootstrap-first-owner.test.mjs scripts/security-hardening.test.mjs scripts/api-validation.test.mjs scripts/api-authorization.test.mjs scripts/tenant-isolation.test.mjs scripts/database-config.test.mjs",
+    "test:bootstrap": "node --experimental-strip-types --test scripts/bootstrap-first-owner.test.mjs",
+    "bootstrap:owner": "node --experimental-strip-types scripts/bootstrap-first-owner.mjs",
+    "verify:readiness": "node scripts/verify-readiness.mjs"
   },
   "dependencies": {
+    "@better-auth/drizzle-adapter": "^1.7.28",
+    "better-auth": "^1.7.28",
+    "dotenv": "^18.0.10",
+    "drizzle-orm": "^0.45.4",
     "next": "16.4.6",
+    "pg": "^8.23.1",
     "react": "19.3.0",
     "react-dom": "19.3.0"
   },
   "devDependencies": {
+    "@types/pg": "^8.23.1",
     "@tailwindcss/turbopack": "4.3.3",
     "@types/node": "^20",
     "@types/react": "^19",
     "@types/react-dom": "^19",
+    "drizzle-kit": "^0.31.11",
     "eslint": "^9",
     "eslint-config-next": "16.4.6",
     "tailwindcss": "4.3.3",

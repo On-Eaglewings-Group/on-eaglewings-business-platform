@@ -1,0 +1,41 @@
+{
+  "version": "7",
+  "dialect": "postgresql",
+  "entries": [
+    {
+      "idx": 0,
+      "version": "7",
+      "when": 1796237554678,
+      "tag": "0000_common_gauntlet",
+      "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "7",
+      "when": 1796250454966,
+      "tag": "0001_organization_scope",
+      "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1796250600000,
+      "tag": "0002_opportunities_and_follow_ups",
+      "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1796251200000,
+      "tag": "0003_auth_rate_limits",
+      "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1796251800000,
+      "tag": "0004_rls_tenant_isolation",
+      "breakpoints": true
+    }
+  ]
+}

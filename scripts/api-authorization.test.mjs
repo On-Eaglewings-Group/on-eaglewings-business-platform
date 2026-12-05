@@ -1,0 +1,96 @@
+import assert from "node:assert/strict";
+import { readdir, readFile } from "node:fs/promises";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import test from "node:test";
+
+const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+const apiRoot = path.join(repoRoot, "src", "app", "api");
+
+// Only better-auth's own catch-all is exempt: it applies its own session and
+// CSRF handling internally and does not expose tenant data directly.
+const AUTH_BYPASS = new Set([
+  path.join(apiRoot, "auth", "route.ts"),
+  path.join(apiRoot, "auth", "[...all]", "route.ts"),
+]);
+
+async function collectRouteFiles(dir) {
+  const entries = await readdir(dir, { withFileTypes: true });
+  const files = [];
+  for (const entry of entries) {
+    const full = path.join(dir, entry.name);
+    if (entry.isDirectory()) {
+      files.push(...(await collectRouteFiles(full)));
+    } else if (entry.name === "route.ts") {
+      files.push(full);
+    }
+  }
+  return files;
+}
+
+const routeFiles = (await collectRouteFiles(apiRoot)).filter(
+  (file) => !AUTH_BYPASS.has(file),
+);
+
+const MUTATING = ["POST", "PUT", "PATCH", "DELETE"];
+
+test("every protected API route enforces a server-side identity check", async () => {
+  assert.ok(routeFiles.length >= 20, "expected to discover the protected routes");
+
+  for (const file of routeFiles) {
+    const source = await readFile(file, "utf8");
+    const relative = path.relative(repoRoot, file);
+    const verifiesIdentity =
+      source.includes("requireActiveOrganization(") ||
+      source.includes("auth.api.getSession(");
+
+    assert.ok(
+      verifiesIdentity,
+      `${relative} must verify the caller (requireActiveOrganization) or the session before touching data.`,
+    );
+  }
+});
+
+test("every mutating API handler enforces a same-origin check", async () => {
+  for (const file of routeFiles) {
+    const source = await readFile(file, "utf8");
+    const relative = path.relative(repoRoot, file);
+    const exported = [...source.matchAll(/export async function (\w+)/g)].map(
+      (match) => match[1],
+    );
+    const mutatingExports = exported.filter((name) => MUTATING.includes(name));
+
+    if (mutatingExports.length === 0) {
+      continue;
+    }
+
+    assert.ok(
+      source.includes("requireSameOrigin("),
+      `${relative} exports ${mutatingExports.join(", ")} and must call requireSameOrigin.`,
+    );
+  }
+});
+
+test("organization-scoped routes derive the tenant from the verified context", async () => {
+  for (const file of routeFiles) {
+    const source = await readFile(file, "utf8");
+    if (!source.includes("requireActiveOrganization(")) {
+      continue;
+    }
+    const relative = path.relative(repoRoot, file);
+
+    // The tenant scope must flow from the verified context, either read
+    // directly or delegated to a helper that receives the context object.
+    const usesVerifiedContext =
+      source.includes("context.organizationId") || /\(\s*context\b/.test(source);
+
+    assert.ok(
+      usesVerifiedContext,
+      `${relative} uses requireActiveOrganization and must scope work by the verified context.`,
+    );
+    assert.ok(
+      !/body\.organizationId|body\.organization_id/.test(source),
+      `${relative} must not read the organization id from the request body.`,
+    );
+  }
+});
