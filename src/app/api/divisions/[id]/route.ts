@@ -91,7 +91,7 @@ export async function PATCH(request: Request, { params }: RouteContext) {
     return Response.json({ division: updated }, { headers: NO_STORE_HEADERS });
     });
   } catch (error) {
-    return apiErrorResponse(error, "Unable to update division.", "Division update");
+    return apiErrorResponse(error, "Unable to update division.", "Division update", request.headers);
   }
 }
 
@@ -130,6 +130,6 @@ export async function DELETE(request: Request, { params }: RouteContext) {
     return Response.json({ deleted: true }, { headers: NO_STORE_HEADERS });
     });
   } catch (error) {
-    return apiErrorResponse(error, "Unable to delete division.", "Division delete");
+    return apiErrorResponse(error, "Unable to delete division.", "Division delete", request.headers);
   }
 }

@@ -8,6 +8,7 @@ import {
   withTenantDatabase,
 } from "@/db/database";
 import { OrganizationAccessError } from "@/lib/auth/organization-access";
+import { logError } from "@/lib/observability/logger";
 import { readBoundedRequestBody, RequestBodyError } from "@/lib/crm/request-body";
 import {
   ApiConflictError,
@@ -184,8 +185,12 @@ export async function recordAuditLog(params: {
       });
     });
   } catch (auditError) {
-    const cause = (auditError as { cause?: { code?: string; message?: string; detail?: string } })?.cause;
-    console.error("Audit log insert failed.", "top:", (auditError as Error)?.message, "causeCode:", cause?.code, "causeMsg:", cause?.message, "detail:", cause?.detail);
+    logError("audit_log.insert_failed", auditError, {
+      organizationId: params.organizationId,
+      action: params.action,
+      entityType: params.entityType,
+      entityId: params.entityId ?? undefined,
+    });
   }
 }
 
@@ -193,6 +198,7 @@ export function apiErrorResponse(
   error: unknown,
   fallbackMessage: string,
   logLabel: string,
+  requestHeaders?: Headers,
 ): Response {
   if (error instanceof OrganizationAccessError) {
     return Response.json(
@@ -236,7 +242,7 @@ export function apiErrorResponse(
     );
   }
 
-  console.error(`${logLabel} failed.`);
+  logError(logLabel, error, undefined, requestHeaders);
   return Response.json(
     { error: fallbackMessage },
     { status: 500, headers: NO_STORE_HEADERS },

@@ -179,6 +179,7 @@ export async function GET(request: Request) {
       error,
       "Unable to load dashboard statistics.",
       "Dashboard statistics",
+      request.headers,
     );
   }
 }

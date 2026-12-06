@@ -33,7 +33,7 @@ export async function GET(request: Request, { params }: AccountRouteContext) {
     );
     });
   } catch (error) {
-    return crmAccountErrorResponse(error);
+    return crmAccountErrorResponse(error, request.headers);
   }
 }
 
@@ -55,6 +55,6 @@ export async function PATCH(request: Request, { params }: AccountRouteContext) {
     );
     });
   } catch (error) {
-    return crmAccountErrorResponse(error);
+    return crmAccountErrorResponse(error, request.headers);
   }
 }

@@ -49,7 +49,7 @@ export async function GET(request: Request, { params }: RouteContext) {
     return Response.json({ notes }, { headers: NO_STORE_HEADERS });
     });
   } catch (error) {
-    return apiErrorResponse(error, "Unable to load notes.", "CRM notes list");
+    return apiErrorResponse(error, "Unable to load notes.", "CRM notes list", request.headers);
   }
 }
 
@@ -93,6 +93,6 @@ export async function POST(request: Request, { params }: RouteContext) {
     return Response.json({ note }, { status: 201, headers: NO_STORE_HEADERS });
     });
   } catch (error) {
-    return apiErrorResponse(error, "Unable to save note.", "CRM note create");
+    return apiErrorResponse(error, "Unable to save note.", "CRM note create", request.headers);
   }
 }

@@ -59,7 +59,7 @@ export async function GET(request: Request) {
       { headers: NO_STORE_HEADERS },
     );
   } catch (error) {
-    return apiErrorResponse(error, "Unable to load settings.", "Settings get");
+    return apiErrorResponse(error, "Unable to load settings.", "Settings get", request.headers);
   }
 }
 
@@ -97,6 +97,6 @@ export async function PATCH(request: Request) {
 
     return Response.json({ user: updated }, { headers: NO_STORE_HEADERS });
   } catch (error) {
-    return apiErrorResponse(error, "Unable to update profile.", "Settings patch");
+    return apiErrorResponse(error, "Unable to update profile.", "Settings patch", request.headers);
   }
 }

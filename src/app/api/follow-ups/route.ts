@@ -142,7 +142,7 @@ export async function GET(request: Request) {
     );
     });
   } catch (error) {
-    return apiErrorResponse(error, "Unable to load follow-ups.", "Follow-up listing");
+    return apiErrorResponse(error, "Unable to load follow-ups.", "Follow-up listing", request.headers);
   }
 }
 
@@ -216,6 +216,7 @@ export async function POST(request: Request) {
       error,
       "Unable to create follow-up.",
       "Follow-up create",
+      request.headers,
     );
   }
 }

@@ -63,6 +63,7 @@ export async function DELETE(request: Request, { params }: RouteContext) {
       error,
       "Unable to remove account relationship.",
       "CRM relationship delete",
+      request.headers,
     );
   }
 }

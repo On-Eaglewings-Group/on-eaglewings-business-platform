@@ -129,6 +129,7 @@ export async function PATCH(request: Request, { params }: RouteContext) {
       error,
       "Unable to update follow-up.",
       "Follow-up update",
+      request.headers,
     );
   }
 }
@@ -172,6 +173,7 @@ export async function DELETE(request: Request, { params }: RouteContext) {
       error,
       "Unable to delete follow-up.",
       "Follow-up delete",
+      request.headers,
     );
   }
 }

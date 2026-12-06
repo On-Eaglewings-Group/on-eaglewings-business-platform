@@ -147,7 +147,7 @@ export async function GET(request: Request) {
     );
     });
   } catch (error) {
-    return apiErrorResponse(error, "Unable to load projects.", "Projects list");
+    return apiErrorResponse(error, "Unable to load projects.", "Projects list", request.headers);
   }
 }
 
@@ -250,6 +250,6 @@ export async function POST(request: Request) {
     );
     });
   } catch (error) {
-    return apiErrorResponse(error, "Unable to create project.", "Project create");
+    return apiErrorResponse(error, "Unable to create project.", "Project create", request.headers);
   }
 }

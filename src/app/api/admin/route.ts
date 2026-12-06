@@ -105,6 +105,7 @@ export async function GET(request: Request) {
       error,
       "Unable to load administration data.",
       "Administration get",
+      request.headers,
     );
   }
 }
@@ -288,6 +289,7 @@ export async function POST(request: Request) {
       error,
       "Unable to complete administration action.",
       "Administration post",
+      request.headers,
     );
   }
 }

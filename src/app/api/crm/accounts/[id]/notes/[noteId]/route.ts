@@ -59,6 +59,6 @@ export async function DELETE(request: Request, { params }: RouteContext) {
     return Response.json({ deleted: true }, { headers: NO_STORE_HEADERS });
     });
   } catch (error) {
-    return apiErrorResponse(error, "Unable to delete note.", "CRM note delete");
+    return apiErrorResponse(error, "Unable to delete note.", "CRM note delete", request.headers);
   }
 }

@@ -169,6 +169,7 @@ export async function GET(request: Request) {
       error,
       "Unable to load opportunities.",
       "Opportunity listing",
+      request.headers,
     );
   }
 }
@@ -265,6 +266,7 @@ export async function POST(request: Request) {
       error,
       "Unable to create opportunity.",
       "Opportunity create",
+      request.headers,
     );
   }
 }

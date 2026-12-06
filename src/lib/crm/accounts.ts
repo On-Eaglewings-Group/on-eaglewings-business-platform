@@ -11,6 +11,7 @@ import {
 import { OrganizationAccessError, requireActiveOrganization } from "@/lib/auth/organization-access";
 import { businessSchema } from "@/db/database";
 import { requireDatabase } from "@/lib/api/helpers";
+import { logError } from "@/lib/observability/logger";
 import { readBoundedRequestBody, RequestBodyError } from "@/lib/crm/request-body";
 
 const { crmAccounts } = businessSchema;
@@ -484,7 +485,10 @@ export async function updateAccount(
 
 const responseHeaders = { "Cache-Control": "no-store" };
 
-export function crmAccountErrorResponse(error: unknown): Response {
+export function crmAccountErrorResponse(
+  error: unknown,
+  requestHeaders?: Headers,
+): Response {
   if (error instanceof OrganizationAccessError) {
     return Response.json(
       { error: error.message },
@@ -504,7 +508,7 @@ export function crmAccountErrorResponse(error: unknown): Response {
     );
   }
 
-  console.error("CRM account operation failed.");
+  logError("crm_account.operation_failed", error, undefined, requestHeaders);
   return Response.json(
     { error: "Unable to complete the account operation." },
     { status: 500, headers: responseHeaders },

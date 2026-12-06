@@ -210,6 +210,6 @@ export async function GET(request: Request) {
     );
     });
   } catch (error) {
-    return apiErrorResponse(error, "Unable to generate report.", "Reports");
+    return apiErrorResponse(error, "Unable to generate report.", "Reports", request.headers);
   }
 }

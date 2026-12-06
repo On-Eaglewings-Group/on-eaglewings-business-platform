@@ -106,7 +106,7 @@ export async function GET(request: Request) {
     return Response.json({ divisions: enriched }, { headers: NO_STORE_HEADERS });
     });
   } catch (error) {
-    return apiErrorResponse(error, "Unable to load divisions.", "Divisions list");
+    return apiErrorResponse(error, "Unable to load divisions.", "Divisions list", request.headers);
   }
 }
 
@@ -169,6 +169,6 @@ export async function POST(request: Request) {
     );
     });
   } catch (error) {
-    return apiErrorResponse(error, "Unable to create division.", "Division create");
+    return apiErrorResponse(error, "Unable to create division.", "Division create", request.headers);
   }
 }

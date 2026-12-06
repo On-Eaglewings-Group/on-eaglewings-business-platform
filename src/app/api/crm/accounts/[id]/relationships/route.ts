@@ -61,6 +61,7 @@ export async function GET(request: Request, { params }: RouteContext) {
       error,
       "Unable to load account relationships.",
       "CRM relationships list",
+      request.headers,
     );
   }
 }
@@ -114,6 +115,7 @@ export async function POST(request: Request, { params }: RouteContext) {
       error,
       "Unable to add account relationship.",
       "CRM relationship create",
+      request.headers,
     );
   }
 }

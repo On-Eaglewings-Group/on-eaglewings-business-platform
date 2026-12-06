@@ -170,6 +170,7 @@ export async function PATCH(request: Request, { params }: RouteContext) {
       error,
       "Unable to update opportunity.",
       "Opportunity update",
+      request.headers,
     );
   }
 }
@@ -213,6 +214,7 @@ export async function DELETE(request: Request, { params }: RouteContext) {
       error,
       "Unable to delete opportunity.",
       "Opportunity delete",
+      request.headers,
     );
   }
 }

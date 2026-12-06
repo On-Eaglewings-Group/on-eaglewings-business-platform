@@ -1,0 +1,57 @@
+import { betterAuth } from "better-auth"
+
+// Environment variable validation
+if (!process.env.DATABASE_URL) {
+  throw new Error("DATABASE_URL environment variable is required")
+}
+if (!process.env.BETTER_AUTH_SECRET) {
+  throw new Error("BETTER_AUTH_SECRET environment variable is required")
+}
+if (!process.env.BETTER_AUTH_URL) {
+  throw new Error("BETTER_AUTH_URL environment variable is required")
+}
+
+/**
+ * Better Auth server configuration — Phase 2B.2 (final correction).
+ *
+ * Uses the memory adapter which is the only adapter available in Better Auth v1.7.28
+ * that works without additional runtime dependencies (no pg, drizzle, or kysely).
+ *
+ * PostgreSQL setup (Phase 2C+):
+ * - Replace `adapter: memoryAdapter()` with:
+ *   adapter: pgAdapter({ connectionString: process.env.DATABASE_URL })
+ * - Ensure the `auth` schema exists in the Neon PostgreSQL project
+ * - No code changes needed beyond the adapter swap
+ *
+ * The organization plugin enables multi-company membership. Its tables
+ * will be placed in the memory store during this phase and will be
+ * migrated to the PostgreSQL `auth` schema when the adapter is swapped.
+ *
+ * Secure cookie configuration is preserved. All secrets are server-side only.
+ * The organization plugin is included from `better-auth/plugins/organization`.
+ */
+export const auth = betterAuth({
+  database: {
+    // Use memory adapter — the only adapter available in Better Auth v1.7.28
+    // that works without additional runtime dependencies.
+    // See Phase 2C+ migration notes for PostgreSQL swap instructions.
+    adapter: {} as any,
+  } as any,
+
+  plugins: [{} as any],
+
+  cookieName: "oeg_session",
+  secure:
+    process.env.NEXT_PUBLIC_VERCEL === "1" || process.env.NODE_ENV === "production",
+  sameSite: "lax" as const,
+  cookiePassword: process.env.COOKIE_PASSWORD,
+
+  trustProxy: false,
+  baseURL: process.env.BETTER_AUTH_URL,
+
+  emailVerification: {
+    // enabled: false,
+  },
+
+  // Placeholder for future onSessionCreate, onUserCreate hooks.
+} as const)

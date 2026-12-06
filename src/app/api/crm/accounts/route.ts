@@ -26,7 +26,7 @@ export async function GET(request: Request) {
     });
     });
   } catch (error) {
-    return crmAccountErrorResponse(error);
+    return crmAccountErrorResponse(error, request.headers);
   }
 }
 
@@ -44,6 +44,6 @@ export async function POST(request: Request) {
     );
     });
   } catch (error) {
-    return crmAccountErrorResponse(error);
+    return crmAccountErrorResponse(error, request.headers);
   }
 }

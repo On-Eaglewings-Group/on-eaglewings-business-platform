@@ -61,7 +61,7 @@ export async function GET(request: Request, { params }: RouteContext) {
     return Response.json({ contacts }, { headers: NO_STORE_HEADERS });
     });
   } catch (error) {
-    return apiErrorResponse(error, "Unable to load contacts.", "CRM contacts list");
+    return apiErrorResponse(error, "Unable to load contacts.", "CRM contacts list", request.headers);
   }
 }
 
@@ -141,6 +141,6 @@ export async function POST(request: Request, { params }: RouteContext) {
     );
     });
   } catch (error) {
-    return apiErrorResponse(error, "Unable to create contact.", "CRM contact create");
+    return apiErrorResponse(error, "Unable to create contact.", "CRM contact create", request.headers);
   }
 }

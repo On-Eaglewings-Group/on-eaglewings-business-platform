@@ -140,3 +140,118 @@ The seven `organization_id` columns stay nullable. Do not validate the
 `NOT VALID` checks or add `NOT NULL` until every legacy row has verified
 ownership established from trusted evidence. Do not invent owners and do not
 expose legacy rows through tenant APIs in the meantime.
+
+## Migration-provenance gap (Phase 1A finding)
+
+A read-only comparison of the repository, the committed journal and the live
+staging schema established the following:
+
+- `0000_common_gauntlet.sql` is the only migration that `CREATE`s the `auth`
+  schema and its eight Better Auth tables.
+- `0002` and `0003` `CREATE` `public.opportunities`, `public.follow_ups` and
+  `auth.rate_limits`.
+- `0001_organization_scope.sql` only `ALTER`s business tables (adds
+  `organization_id`, `NOT VALID` checks, uniques, composite FKs, indexes) and
+  assumes those tables **already exist**.
+- `0004_rls_tenant_isolation.sql` only enables row-level security on nine
+  tables that also already exist.
+
+Consequently, twelve base `public` tables are **never created by a committed
+migration**:
+
+```
+app_users, divisions, roles, permissions, crm_accounts, crm_contacts,
+crm_notes, crm_account_relationships, client_projects, audit_logs,
+role_permissions, user_roles
+```
+
+They exist in staging (verified read-only) and are declared in
+`src/db/schema.ts`, but a brand-new empty database **cannot be reconstructed
+from the repository alone**. `drizzle.config.ts` cannot help: it is restricted
+to `src/db/auth-schema.ts` / `schemaFilter: ["auth"]` and never manages the
+`public` schema.
+
+## Reproducible baseline (fresh install / disaster recovery)
+
+`drizzle/baseline/full-schema-baseline.sql` supplies the missing DDL as one
+idempotent file that reproduces the exact **current** (post-`0004`) end state:
+
+- `CREATE SCHEMA IF NOT EXISTS auth` and the eight Better Auth tables with
+  guarded foreign keys and indexes;
+- the fourteen `public` tables in foreign-key dependency order, with every
+  check, unique, index and composite tenant foreign key;
+- the seven `CHECK (organization_id IS NOT NULL) NOT VALID` constraints, added
+  via a guarded `ALTER` so the live semantics match exactly;
+- row-level security (`ENABLE` + `FORCE` + four policies per table) on the nine
+  tenant tables, mirroring `0004`.
+
+Design constraints honoured:
+
+- It lives under `drizzle/baseline/` and is **not** referenced by
+  `drizzle/meta/_journal.json`, so `drizzle-kit migrate` never reads or applies
+  it. The committed migration history and the `drizzle.__drizzle_migrations`
+  ledger are untouched and remain the source of truth.
+- Every statement is idempotent and the file contains **no** `DROP TABLE`,
+  `TRUNCATE`, `DELETE` or `ALTER COLUMN`. Applying it where the objects already
+  exist is a no-op.
+- It is never applied to the existing staging or production database.
+
+### Rollback strategy
+
+The baseline only creates objects. There is **no in-place, data-preserving
+rollback** — reversing a full-schema create means dropping the database (for a
+fresh install) or explicitly dropping the created objects. Never run such a
+rollback against staging or production. The rollback for the normal migration
+chain is unchanged (see `docs/production/rollback.md`).
+
+## Fresh-install verification
+
+**Environment limitation.** This working environment has no local PostgreSQL,
+no `psql` and no container runtime, so an isolated test database could not be
+provisioned within the available free resources. Per the Phase 1A constraints
+(never run migrations against staging as an experiment), the baseline was
+**not** applied anywhere. Verification was therefore performed without writes:
+
+1. **Repository fidelity** — every column, constraint, index, foreign key and
+   RLS policy in the baseline was reconciled against `src/db/schema.ts`,
+   `src/db/auth-schema.ts` and the effects of `0000`–`0004`.
+2. **Live-schema reconciliation** — a read-only inspection of the approved
+   staging database (`scripts/inspect-schema.mjs`, `SELECT`-only against
+   `information_schema` / `pg_catalog`) confirmed the 22 tables (8 `auth` + 14
+   `public`), the tenant constraints, and the nine RLS tables with four
+   policies each.
+3. **Static safety checks** — an automated test asserts the baseline is absent
+   from the journal, creates all 22 tables, applies RLS to the nine tenant
+   tables, and contains no destructive statement
+   (`scripts/migration-reproducibility.test.mjs`).
+
+To complete end-to-end verification once an isolated PostgreSQL database is
+available (free tier, local install or ephemeral container):
+
+```text
+1. Create an empty database and a privileged administrator role.
+2. Apply drizzle/baseline/full-schema-baseline.sql once.
+3. Stamp drizzle.__drizzle_migrations with the 0000-0004 hash/created_at rows
+   so the ledger matches meta/_journal.json.
+4. Run the read-only verification:  node scripts/inspect-schema.mjs (pointed at
+   the isolated database via an isolated env var).
+5. Confirm 22 tables, 9 RLS tables x 4 policies, and then `drizzle-kit migrate`
+   is a no-op.
+```
+
+## Recovery procedure (disaster recovery into a fresh database)
+
+```text
+1. Provision a new, empty PostgreSQL database and an administrator role.
+2. Apply drizzle/baseline/full-schema-baseline.sql (idempotent full schema).
+3. Restore the data from the latest backup (pg_dump/pg_restore or Neon branch).
+4. Stamp drizzle.__drizzle_migrations with the 0000-0004 rows (hash + when) so
+   the ledger matches meta/_journal.json; do not re-run 0002-0004 SQL.
+5. Provision the least-privilege runtime role with
+   drizzle/runtime-app-role.provisioning.sql.
+6. Verify read-only with scripts/inspect-schema.mjs and scripts/verify-readiness.mjs.
+```
+
+Do not point an application or the migrator at the recovered database until
+steps 4-6 pass.
+

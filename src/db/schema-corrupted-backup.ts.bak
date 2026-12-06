@@ -1,0 +1,125 @@
+updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [
+    check("crm_contacts_first_name_nonblank_check", sql`length(trim(${table.firstName})) > 0`),
+    index("crm_contacts_account_idx").on(table.accountId),
+    uniqueIndex("crm_contacts_one_primary_per_account_uidx")
+      .on(table.accountId)
+      .where(sql`${table.isPrimary} = true`),
+  ],
+);
+
+export const crmNotes = pgTable(
+  "crm_notes",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    accountId: uuid("account_id")
+      .notNull()
+      .references(() => crmAccounts.id, { onDelete: "cascade" }),
+    note: text("note").notNull(),
+    createdBy: uuid("created_by").references(() => appUsers.id, { onDelete: "set null" }),
+    createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [
+    check("crm_notes_note_nonblank_check", sql`length(trim(${table.note})) > 0`),
+    index("crm_notes_account_created_idx").on(
+      table.accountId,
+      sql`${table.createdAt} DESC`,
+    ),
+  ],
+);
+
+export const crmAccountRelationships = pgTable(
+  "crm_account_relationships",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    accountId: uuid("account_id")
+      .notNull()
+      .references(() => crmAccounts.id, { onDelete: "cascade" }),
+    relationshipType: varchar("relationship_type").notNull(),
+    notes: text("notes"),
+    createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [
+    check(
+      "crm_account_relationships_type_check",
+      sql`${table.relationshipType} IN ('customer', 'supplier', 'partner', 'investor', 'strategic_relationship', 'other')`,
+    ),
+    uniqueIndex("crm_account_relationship_unique").on(table.accountId, table.relationshipType),
+  ],
+);
+
+export const clientProjects = pgTable(
+  "client_projects",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    clientAccountId: uuid("client_account_id")
+      .notNull()
+      .references(() => crmAccounts.id, { onDelete: "restrict" }),
+    responsibleDivisionId: uuid("responsible_division_id").references(() => divisions.id, {
+      onDelete: "set null",
+    }),
+    projectName: varchar("project_name").notNull(),
+    clientBrandName: varchar("client_brand_name"),
+    description: text("description"),
+    serviceCategory: varchar("service_category"),
+    status: varchar("status").default("planning").notNull(),
+    startDate: date("start_date", { mode: "date" }),
+    targetEndDate: date("target_end_date", { mode: "date" }),
+    completedAt: timestamp("completed_at", { withTimezone: true }),
+    contractValue: numeric("contract_value"),
+    currency: char("currency", { length: 3 }),
+    createdBy: uuid("created_by").references(() => appUsers.id, { onDelete: "set null" }),
+    createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [
+    check(
+      "client_projects_status_check",
+      sql`${table.status} IN ('planning', 'active', 'on_hold', 'completed', 'cancelled')`,
+    ),
+    check(
+      "client_projects_contract_value_check",
+      sql`${table.contractValue} IS NULL OR ${table.contractValue} >= 0`,
+    ),
+    check(
+      "client_projects_currency_check",
+      sql`${table.currency} IS NULL OR ${table.currency} ~ '^[A-Z]{3}$'`,
+    ),
+    check(
+      "client_projects_date_order_check",
+      sql`${table.startDate} IS NULL OR ${table.targetEndDate} IS NULL OR ${table.targetEndDate} >= ${table.startDate}`,
+    ),
+    check("client_projects_project_name_nonblank_check", sql`length(trim(${table.projectName})) > 0`),
+    index("client_projects_client_account_idx").on(table.clientAccountId),
+    index("client_projects_responsible_division_idx").on(table.responsibleDivisionId),
+    index("client_projects_status_idx").on(table.status),
+  ],
+);
+
+export const rolePermissions = pgTable(
+  "role_permissions",
+  {
+    roleId: uuid("role_id")
+      .notNull()
+      .references(() => roles.id, { onDelete: "cascade" }),
+    permissionId: uuid("permission_id")
+      .notNull()
+      .references(() => permissions.id, { onDelete: "cascade" }),
+  },
+  (table) => [primaryKey({ columns: [table.roleId, table.permissionId] })],
+);
+
+export const userRoles = pgTable(
+  "user_roles",
+  {
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => appUsers.id, { onDelete: "cascade" }),
+    roleId: uuid("role_id")
+      .notNull()
+      .references(() => roles.id, { onDelete: "restrict" }),
+    assignedAt: timestamp("assigned_at", { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [primaryKey({ columns: [table.userId, table.roleId] })],
+);
