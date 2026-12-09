@@ -239,6 +239,145 @@ available (free tier, local install or ephemeral container):
    is a no-op.
 ```
 
+### End-to-end verification — completed 8 December 2026 (Phase H)
+
+The environment limitation described above is now **resolved**: the isolated
+PostgreSQL database was provisioned as a dedicated free-tier Neon verification
+project, and the full baseline verification (apply, ledger stamping, structural
+checks, idempotency) was executed end-to-end. The record below is the
+authoritative result. The `drizzle-kit migrate` no-op step remains intentionally
+skipped (the staging-restricted `drizzle.config.ts` cannot target the
+verification endpoint); the ledger query below is the equivalent evidence.
+
+#### Verification environment
+
+- Neon project: `OEG-Office-Baseline-Verification` (ID `small-block-61619058`),
+  a separate, isolated verification project — **not** the production or staging
+  environment.
+- Verification branch: `baseline-verify-20261208` (ID `br-spring-leaf-bgirsia0`),
+  parent branch `baseline-root` (ID `br-polished-cloud-bg2t60p5`).
+- PostgreSQL 18, database `neondb`.
+- Branch identity, parentage and endpoint were confirmed through the Neon
+  control plane — not inferred from hostnames.
+
+#### Preflight
+
+- Project and branch identity re-confirmed via control-plane metadata.
+- The freshly rotated owner credential was used; it was retrieved into the
+  process environment per connection and never printed, saved or echoed.
+- A host gate explicitly rejected the OEG-Office staging endpoints and the
+  legacy `db-autumn-paper` endpoint before any connection.
+- The database was confirmed empty before application: zero non-system tables,
+  sequences, views, functions and RLS policies; no `drizzle` schema; only the
+  `plpgsql` extension was present.
+
+#### Baseline application
+
+- The exact committed file `drizzle/baseline/full-schema-baseline.sql` was
+  verified before use by its full SHA-256:
+  `6b89023d8b0f5a039a915f3993a40c6cea675e5751d6383c800966029cc4131d`.
+- The baseline was applied as **one transaction** (the file's own
+  `BEGIN; … COMMIT;` boundaries respected) and committed successfully with
+  zero schema-application errors.
+
+#### Migration ledger
+
+All five migration records were stamped in one transaction after a zero-row
+pre-check, in the existing `drizzle.__drizzle_migrations` format
+(`id SERIAL PRIMARY KEY, hash text, created_at bigint`):
+
+| Migration | SHA-256 | Journal timestamp |
+|---|---|---:|
+| 0000 | `1bc233a0ed1f9489c4fe0e3b57d4d450812fb228df973ba13047614e0fd91991` | `1796237554678` |
+| 0001 | `7c6e6a9f56c714ea8f865b8bafc4ce47f4e46c22232daed5a0d57dc4f491ea1a` | `1796250454966` |
+| 0002 | `af8a574bbb506c7902c1657e30a064245d6f8ada2b0e25f5bda75fd44fa7e4a7` | `1796250600000` |
+| 0003 | `00a2bcf69198b7b5895526d17992b6ff1708d61995f71291656e6d31946e36f9` | `1796251200000` |
+| 0004 | `4af0fce217be10d59681bf20d511c92a924d3e8bff8839eebfa7802da28cae53` | `1796251800000` |
+
+Post-verification results: five rows present; five unique hashes; every hash
+matches its migration file; every timestamp matches `drizzle/meta/_journal.json`;
+timestamps strictly increase; no unexpected hashes.
+
+#### Structural verification — 18 checks passed, zero failed
+
+Verified against the actual database (not merely table counts): table
+inventory (22: 8 `auth` + 14 `public`), per-table column counts (187 total:
+129 public + 58 auth), `organization_id` structure, `audit_logs.id` identity
+generation, `timestamptz` timestamps, primary keys, foreign keys, composite
+tenant foreign keys, unique constraints, check-constraint census, NOT VALID
+status, index definitions, partial unique indexes, RLS enablement, FORCE RLS,
+policy definitions, and tenant-GUC fail-closed expressions.
+
+Two design facts the checks initially mis-expected, corrected in the
+verification scripts (the database schema was **not** modified to accommodate
+the checks):
+
+- **Nine** public tenant tables carry `organization_id`, not fourteen.
+- **Nine** `organization_id_required_check` constraints exist: the seven
+  legacy `NOT VALID` constraints, plus two *validated* constraints on
+  `opportunities` and `follow_ups` (whose `organization_id` is `NOT NULL` by
+  design).
+
+`drizzle.__drizzle_migrations` is the expected ledger table; schemas present
+are `auth`, `public` and `drizzle` only, with no unexpected objects.
+
+#### Idempotency
+
+The exact same baseline file was applied a second time to the populated
+verification database: no errors, no duplicate-object failures, and every
+structural count identical. The final structural verification passed again:
+**18/18**. Final counts:
+
+| Structure | Count |
+|---|---:|
+| Tables | 22 |
+| Foreign keys | 40 |
+| Check constraints | 33 |
+| Unique constraints | 12 |
+| Primary keys | 22 |
+| RLS policies | 36 |
+| Indexes | 65 |
+| Migration ledger rows | 5 |
+
+The 65 index count includes the 31 explicitly created indexes **plus** the
+indexes that PostgreSQL associates with primary-key and unique constraints.
+It is not the same measurement as the 31 explicit `CREATE INDEX` statements
+and must not be compared with that figure.
+
+#### Deviations and observations
+
+1. Two verification-script expectation corrections were required (documented
+   above); neither required a schema change.
+2. The first ledger monotonicity post-check raised an SQL
+   aggregate/window-function error; a corrected read-only verification query
+   was run and passed. The records were **not** stamped a second time.
+3. Transient DNS/Neon API instability occurred during preflight and was
+   resolved through retries; no result was affected.
+4. An informational `pg` SSL warning appeared (Node 24 treats
+   `sslmode=require` as `verify-full`); no database failure resulted.
+
+#### Systems confirmed untouched
+
+Phase H did not modify the production database, the staging database, the
+legacy database endpoint, application source files, Git history or the working
+tree, or the existing application security architecture. No `oeg_app` runtime
+role was provisioned on the verification branch. Git reference at execution:
+HEAD `88ca39d` on `transfer/complete-project`, tracked working tree clean.
+
+#### Conclusion and limitations
+
+Phase H successfully demonstrated that the committed baseline can be applied
+to a clean, isolated PostgreSQL 18 verification database, that the five
+migration ledger entries can be verified, and that reapplying the baseline is
+idempotent with the expected structural state preserved.
+
+It does **not** establish: production database readiness; runtime-role
+provisioning or permissions; application connectivity using `oeg_app`;
+authenticated application acceptance; cross-tenant isolation under live
+application traffic; or production migration or reconciliation safety.
+
+The verification project and branch remain preserved for review.
+
 ## Recovery procedure (disaster recovery into a fresh database)
 
 ```text
