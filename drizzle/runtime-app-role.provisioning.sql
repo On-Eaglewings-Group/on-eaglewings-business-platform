@@ -5,41 +5,58 @@
 -- migration prefix and is NOT registered in drizzle/meta/_journal.json, so
 -- `drizzle-kit migrate` and the application build never execute it.
 --
+-- EXECUTION TARGET — READ BEFORE RUNNING
+--   This provisioning script is intended ONLY for the isolated Neon verification
+--   branch `baseline-verify-20261208` (Neon branch ID `br-spring-leaf-bgirsia0`).
+--   It must NOT be run against staging or production.
+--   The operator must independently confirm the Neon project, database, and
+--   branch identity before execution. This SQL file does NOT itself verify the
+--   Neon branch identity; branch confirmation is a manual operator step.
+--
 -- Run it manually, once, as a privileged administrator role (one that owns the
--- objects and can create roles — e.g. the Neon project owner) against the
--- approved STAGING database. Do NOT run it against production from the app
--- repository.
+-- objects and can create roles — e.g. the Neon project owner).
 --
 -- SECRET HANDLING
---   The password is supplied at run time through a psql variable and is never
---   stored in this file, the repository, or shell history:
+--   The application-role password is supplied at run time through the
+--   `OEG_APP_DB_PASSWORD` environment variable, read by psql via `\getenv`.
+--   It is never stored in this file, the repository, or shell history, and
+--   is never passed as a command-line argument or echoed to the terminal.
 --
---     # PowerShell example (password read interactively, not echoed to a file)
+--     $env:OEG_ADMIN_DATABASE_URL = "<admin connection string from Neon>"
+--     $env:OEG_APP_DB_PASSWORD = "<app-role password>"
 --     psql "$env:OEG_ADMIN_DATABASE_URL" `
---       -v app_password="$env:OEG_APP_DB_PASSWORD" `
+--       -v ON_ERROR_STOP=1 `
 --       -f drizzle/runtime-app-role.provisioning.sql
 --
---   Never commit OEG_APP_DB_PASSWORD or the resulting connection string. Put the
---   application's connection URL in the platform secret store and point
---   OEG_STAGING_DATABASE_URL (non-prod) / DATABASE_URL (prod) at it. The app
---   guards in src/db/database.ts still apply (approved hostname, neondb,
---   sslmode=require).
+--   Clear both variables after execution. Never commit either value.
+--
+-- ATOMIC EXECUTION
+--   Role creation and all grants run inside a single transaction (BEGIN/COMMIT).
+--   ON_ERROR_STOP=1 ensures any failure aborts the transaction and prevents
+--   partial provisioning. Read-only verification queries run after COMMIT.
 --
 -- ROLE CHOICE
 --   Replace `oeg_app` below if a different role name is required. The role is:
 --     * LOGIN, not superuser, cannot create databases or roles
 --     * NOINHERIT (uses only its own privileges)
---     * NOBYPASSRLS  (so FORCE-less RLS enforcement holds)
+--     * NOBYPASSRLS (the role cannot bypass row-level security; tenant
+--       predicates and FORCE ROW LEVEL SECURITY remain enforced for it)
 --     * does NOT own any table (created fresh, and ownership is never granted)
 --     * has no privileges on the `drizzle` schema (no migration/admin access)
 -- ============================================================================
 
 -- ---------------------------------------------------------------------------
--- 1. Create the login role. If the administrator is a non-superuser and the
---    `NOBYPASSRLS` token is rejected, remove just that token: NOBYPASSRLS is the
---    default for newly created roles, and the verification in step 5 confirms
+-- 1. Create the login role. The password is supplied via the psql variable
+--    `app_password` (set by the `\getenv` from `OEG_APP_DB_PASSWORD`). NOBYPASSRLS means
+--    the role cannot bypass row-level security; tenant predicates and FORCE
+--    ROW LEVEL SECURITY remain enforced for it. NOBYPASSRLS is stated
+--    explicitly for audit clarity. The verification step after COMMIT confirms
 --    the effective attribute.
 -- ---------------------------------------------------------------------------
+\set ON_ERROR_STOP=1
+\getenv app_password OEG_APP_DB_PASSWORD
+
+BEGIN;
 CREATE ROLE oeg_app
   LOGIN
   NOSUPERUSER
@@ -50,41 +67,77 @@ CREATE ROLE oeg_app
   CONNECTION LIMIT 40
   PASSWORD :'app_password';
 
+-- Unset the password variable immediately after role creation so it is not
+-- retained in the psql session for the remainder of the script.
+\unset app_password
+
 -- ---------------------------------------------------------------------------
 -- 2. Database + schema usage. The application reads/writes both the `public`
 --    business schema and Better Auth's `auth` schema, so it needs USAGE on both.
 --    It deliberately gets no USAGE on the `drizzle` schema.
 --
---    Replace <database> with the actual database name (staging: neondb).
+--    neondb is the database on the isolated Neon verification branch; confirm
+--    branch identity before running.
 -- ---------------------------------------------------------------------------
 GRANT CONNECT ON DATABASE neondb TO oeg_app;
 GRANT USAGE ON SCHEMA "public" TO oeg_app;
 GRANT USAGE ON SCHEMA "auth" TO oeg_app;
 
 -- ---------------------------------------------------------------------------
--- 3. Business table privileges (public schema). The app performs full CRUD on
---    the tenant tables; the reference/permission tables are read-only for it.
+-- 3. Business table privileges (public schema). Grants follow verified
+--    application source usage (Phase I.1 / I.2), not blanket full CRUD.
 --    No ownership is granted, so the role is never a table owner.
 -- ---------------------------------------------------------------------------
--- Tenant-scoped tables (also covered by the RLS policies).
+-- Tenant-scoped tables with verified full CRUD (SELECT, INSERT, UPDATE, DELETE):
+-- divisions, crm_contacts, client_projects, opportunities, follow_ups.
 GRANT SELECT, INSERT, UPDATE, DELETE ON
   "public"."divisions",
-  "public"."crm_accounts",
   "public"."crm_contacts",
-  "public"."crm_notes",
-  "public"."crm_account_relationships",
   "public"."client_projects",
   "public"."opportunities",
-  "public"."follow_ups",
+  "public"."follow_ups"
+TO oeg_app;
+
+-- crm_accounts: verified usage is SELECT, INSERT, UPDATE.
+-- DELETE is WITHHELD: no application source performs DELETE on crm_accounts.
+GRANT SELECT, INSERT, UPDATE ON
+  "public"."crm_accounts"
+TO oeg_app;
+
+-- crm_notes: verified usage is SELECT, INSERT, DELETE.
+-- UPDATE is WITHHELD: no application source performs UPDATE on crm_notes.
+GRANT SELECT, INSERT, DELETE ON
+  "public"."crm_notes"
+TO oeg_app;
+
+-- crm_account_relationships: verified usage is SELECT, INSERT, DELETE.
+-- UPDATE is WITHHELD: no application source performs UPDATE on
+-- crm_account_relationships.
+GRANT SELECT, INSERT, DELETE ON
+  "public"."crm_account_relationships"
+TO oeg_app;
+
+-- audit_logs: SELECT and INSERT only. The application records audit entries but
+-- never updates or deletes them. RLS policies permit SELECT/INSERT under the
+-- active tenant context.
+GRANT SELECT, INSERT ON
   "public"."audit_logs"
 TO oeg_app;
 
--- Non-RLS business tables the application reads/writes directly.
-GRANT SELECT, INSERT, UPDATE, DELETE ON
-  "public"."app_users",
-  "public"."user_roles"
+-- Non-RLS business tables.
+-- app_users: SELECT only (actor resolution via resolveActorAppUserId).
+-- Bootstrap writes to auth.* via Better Auth APIs, never to public.app_users.
+-- INSERT/UPDATE/DELETE on app_users are WITHHELD: not justified by source.
+GRANT SELECT ON
+  "public"."app_users"
 TO oeg_app;
 
+-- user_roles: SELECT only. No application code currently performs INSERT,
+-- UPDATE or DELETE on this table. Full DML will be granted when the
+-- fine-grained RBAC model is implemented via a separately reviewed migration.
+GRANT SELECT ON
+  "public"."user_roles"
+TO oeg_app;
 -- Shared reference data: read-only.
 GRANT SELECT ON
   "public"."roles",
@@ -108,10 +161,11 @@ GRANT SELECT, INSERT, UPDATE, DELETE ON
   "auth"."rate_limits"
 TO oeg_app;
 
+COMMIT;
 -- ---------------------------------------------------------------------------
--- 5. Default privileges (optional, run as the table owner). Ensures tables
---    created later by the owner in these schemas are usable without a manual
---    re-grant. Keeps migration ownership with the administrator role only.
+-- 5. Default privileges (deliberately disabled). Future tables receive explicit
+--    privilege review and explicit grants in their relevant migrations. No
+--    object is automatically exposed to oeg_app.
 -- ---------------------------------------------------------------------------
 -- ALTER DEFAULT PRIVILEGES IN SCHEMA "public"
 --   GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO oeg_app;

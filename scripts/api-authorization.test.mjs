@@ -7,11 +7,15 @@ import test from "node:test";
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const apiRoot = path.join(repoRoot, "src", "app", "api");
 
-// Only better-auth's own catch-all is exempt: it applies its own session and
-// CSRF handling internally and does not expose tenant data directly.
+// Better Auth owns its own session/CSRF handling. The public enquiry endpoint
+// is intentionally anonymous and enforces its own validation, shared rate
+// limit, verified organization identity, and duplicate protection.
 const AUTH_BYPASS = new Set([
   path.join(apiRoot, "auth", "route.ts"),
   path.join(apiRoot, "auth", "[...all]", "route.ts"),
+]);
+const PUBLIC_ROUTES = new Set([
+  path.join(apiRoot, "public", "enquiries", "route.ts"),
 ]);
 
 async function collectRouteFiles(dir) {
@@ -28,16 +32,22 @@ async function collectRouteFiles(dir) {
   return files;
 }
 
-const routeFiles = (await collectRouteFiles(apiRoot)).filter(
+const applicationRoutes = (await collectRouteFiles(apiRoot)).filter(
   (file) => !AUTH_BYPASS.has(file),
+);
+const protectedRouteFiles = applicationRoutes.filter(
+  (file) => !PUBLIC_ROUTES.has(file),
 );
 
 const MUTATING = ["POST", "PUT", "PATCH", "DELETE"];
 
 test("every protected API route enforces a server-side identity check", async () => {
-  assert.ok(routeFiles.length >= 20, "expected to discover the protected routes");
+  assert.ok(
+    protectedRouteFiles.length >= 20,
+    "expected to discover the protected routes",
+  );
 
-  for (const file of routeFiles) {
+  for (const file of protectedRouteFiles) {
     const source = await readFile(file, "utf8");
     const relative = path.relative(repoRoot, file);
     const verifiesIdentity =
@@ -51,8 +61,27 @@ test("every protected API route enforces a server-side identity check", async ()
   }
 });
 
+test("the public enquiry route is explicitly anonymous and keeps its controls", async () => {
+  assert.equal(
+    applicationRoutes.filter((file) => PUBLIC_ROUTES.has(file)).length,
+    1,
+    "the public enquiry route must be the only anonymous application route",
+  );
+
+  const file = [...PUBLIC_ROUTES][0];
+  const source = await readFile(file, "utf8");
+
+  assert.match(source, /export async function POST/);
+  assert.doesNotMatch(source, /requireActiveOrganization\(|auth\.api\.getSession\(/);
+  assert.match(source, /readBoundedRequestBody\(/);
+  assert.match(source, /parseEnquiry\(/);
+  assert.match(source, /consumePublicEnquiryRateLimit\(/);
+  assert.match(source, /resolvePublicEnquiryOrganizationId\(/);
+  assert.match(source, /pg_advisory_xact_lock/);
+});
+
 test("every mutating API handler enforces a same-origin check", async () => {
-  for (const file of routeFiles) {
+  for (const file of protectedRouteFiles) {
     const source = await readFile(file, "utf8");
     const relative = path.relative(repoRoot, file);
     const exported = [...source.matchAll(/export async function (\w+)/g)].map(
@@ -72,7 +101,7 @@ test("every mutating API handler enforces a same-origin check", async () => {
 });
 
 test("organization-scoped routes derive the tenant from the verified context", async () => {
-  for (const file of routeFiles) {
+  for (const file of protectedRouteFiles) {
     const source = await readFile(file, "utf8");
     if (!source.includes("requireActiveOrganization(")) {
       continue;

@@ -2,23 +2,20 @@
 
 ## Current boundary
 
-Persisted, tenant-scoped APIs exist for CRM accounts and their contacts, notes,
-and relationships (`src/app/api/crm/accounts/`), opportunities
-(`src/app/api/opportunities/`), follow-ups (`src/app/api/follow-ups/`), client
-projects (`src/app/api/projects/`), divisions (`src/app/api/divisions/`),
-dashboard statistics (`src/app/api/dashboard/`), reports
-(`src/app/api/reports/`), settings (`src/app/api/settings/`), and administration
-(`src/app/api/admin/`). Each derives tenant scope from the verified guard
-context. Every protected handler now runs inside `withTenantDatabase`
-(`src/db/database.ts`), which opens a transaction, applies
-`set_config('app.current_organization_id', …, true)` and hands the
-transaction-scoped handle to the handler; because the setting is
-transaction-local, a pooled connection can never be reused with another
-request's context. Row-level security policies are defined in
-`drizzle/0004_rls_tenant_isolation.sql` and applied on staging, so database
-constraints reinforce application authorization (which remains authoritative). The page
-proxy only requires a signed-in session; it does not authorize access to
-business records.
+Persisted tenant-scoped APIs exist for CRM accounts and their contacts, notes,
+and relationships (`src/app/api/crm/accounts/`), opportunities,
+follow-ups, projects, divisions, dashboard statistics, reports, settings, and
+administration. Protected handlers derive organization scope from the verified
+server guard context. `withTenantDatabase` opens a transaction, sets
+`app.current_organization_id` locally, and passes the transaction-scoped handle
+to the handler. The page proxy requires a signed-in session; it does not
+authorize access to business records.
+
+The policies in `drizzle/0004_rls_tenant_isolation.sql` are enabled and forced
+on the staging and isolated baseline-verification branches. Production is
+currently different: its existing public tables have no `organization_id`
+columns, RLS is disabled, and no policies are present. Application code and
+isolated baseline verification do not establish production data isolation.
 
 ## Required server-side pattern
 
@@ -46,36 +43,65 @@ the effective headers at the deployed HTTPS origin.
 
 ## RLS requirements
 
-Row-level security is applied on staging (migration
-`drizzle/0004_rls_tenant_isolation.sql`); for each of `divisions`,
-`crm_accounts`, `crm_contacts`, `crm_notes`, `crm_account_relationships`,
-`client_projects`, `opportunities`, `follow_ups`, and `audit_logs` it enables and
-forces RLS and defines separate `SELECT`, `INSERT`, `UPDATE`, and `DELETE`
-policies keyed on `current_setting('app.current_organization_id', true)`. Better
-Auth tables (the `auth` schema) are deliberately out of scope. The application
-side is implemented: `withTenantDatabase` establishes the transaction-local
-context and every protected route runs through it, so the policies fail closed
-when the context is absent and cannot leak between pooled requests.
+`drizzle/0004_rls_tenant_isolation.sql` enables and forces RLS on nine tables:
+`divisions`, `crm_accounts`, `crm_contacts`, `crm_notes`,
+`crm_account_relationships`, `client_projects`, `opportunities`, `follow_ups`,
+and `audit_logs`. Each has separate `SELECT`, `INSERT`, `UPDATE`, and `DELETE`
+policies keyed on `current_setting('app.current_organization_id', true)`.
+Read-only catalog checks confirm all nine tables have ENABLE + FORCE RLS and
+four policies each on staging and the separate baseline-verification branch.
+Better Auth tables in `auth` are deliberately outside this tenant RLS migration.
 
-RLS relies on the dedicated runtime role from
-`drizzle/runtime-app-role.provisioning.sql` (kept separate from the migrations;
-the password is supplied at run time and never committed). It creates a login
-role that is not superuser, has no `BYPASSRLS`, no `CREATEDB`/`CREATEROLE`, owns
-no protected table, and has no privileges on the migration (`drizzle`) schema;
-only `USAGE` on `public`/`auth` plus table-level DML is granted. Staging now runs
-as this role (`oeg_app`) and its attributes and privileges were verified.
-Production role attributes must be provisioned and verified with the database
-administrator before go-live; keep application-level authorization and
-organization predicates even with RLS enabled — RLS is defence in depth, not a
-replacement.
+The actual production target is Neon project `OEG-Office`
+(`autumn-paper-57951420`), branch `production`
+(`br-lively-heart-bhhc2fce`). Its current catalog has 12 public tables but no
+`auth` or `drizzle` schema, migration ledger, `organization_id` columns, RLS
+policies. Production has an `oeg_office_app` login (not staging's `oeg_app`)
+with CRUD on all 12 tables and broad default grants on future public tables and
+sequences. Do not apply the migration chain or baseline blindly. Production
+needs a reviewed, data-preserving schema migration and trusted
+organization-attribution plan first. `withTenantDatabase` sets the application
+context, but cannot provide database isolation where production columns and
+policies do not exist.
+
+On staging and baseline verification, read-only inspection finds an `oeg_app`
+login role without superuser, `BYPASSRLS`, database-creation, or role-creation
+rights; it owns no relations and has no `drizzle` schema access. The current
+`drizzle/runtime-app-role.provisioning.sql` is scoped only to the baseline-
+verification branch. Do not run it on staging or production. The method/timing
+used to provision staging's role was not independently established in this
+review. Production has a differently named `oeg_office_app` role with broad
+table and default grants. The separate production script models a new
+`oeg_app` role and does not reconcile that current role; it is not ready to
+execute and has not been run.
+
+Keep application authorization and organization predicates even with RLS
+enabled. RLS is defence in depth, not a replacement. Verify production role
+attributes, ownership, and effective grants after the schema is reviewed.
 
 ## Legacy rows and constraints
 
-The seven `organization_id` columns remain nullable because existing records have not been attributed. Their `CHECK (organization_id IS NOT NULL) NOT VALID` constraints leave pre-existing rows unvalidated but reject new or updated rows that remain unassigned. Do not invent an organization or assign records arbitrarily. A controlled transition must establish ownership from trusted evidence, resolve ambiguous records (for example by quarantine), backfill in reviewed batches, verify that no unassigned rows remain, and only then validate the checks and consider `NOT NULL` in a separately reviewed migration. Until then, legacy rows must not be exposed through tenant APIs.
+On staging and baseline verification, seven `organization_id` columns remain
+nullable because legacy rows have not all been attributed. Their
+`CHECK (organization_id IS NOT NULL) NOT VALID` constraints reject new or
+updated rows left unassigned but do not validate existing rows. Production
+currently has no `organization_id` columns at all. The read-only aggregate
+inspection found zero rows in its seven existing tenant tables; recount during
+the change window. Do not invent an organization or assign records arbitrarily.
+A controlled transition must establish ownership from trusted evidence, resolve
+ambiguous rows, backfill in reviewed batches, verify no rows remain unassigned,
+then validate checks and consider `NOT NULL` in a separately reviewed
+migration. Do not expose unattributed rows through tenant APIs.
 
 ## Drizzle schema changes
 
-`drizzle.config.ts` intentionally includes only `src/db/auth-schema.ts` and filters to the `auth` schema. Do not use that configuration to generate business-schema migrations: it excludes the public business tables and the current public schema has known drift. Before a future public change, reconcile the local `src/db/schema.ts` against the staging catalog using a separate, staging-restricted configuration and reviewed baseline. Generate offline, inspect every statement for unrelated or destructive changes, and use an explicitly reviewed migration; never treat generated output or `drizzle-kit check` as proof of live database equivalence.
+`drizzle.config.ts` intentionally includes only `src/db/auth-schema.ts` and
+filters to `auth`; it is staging-restricted and must not target production. It
+does not manage the public business schema. Reconcile `src/db/schema.ts` against
+each target catalog separately. Production has material drift described above;
+staging or verification success does not prove production equivalence. Never
+treat generated output or `drizzle-kit check` as proof of live schema
+equivalence.
 
 ## Manual CRM account verification
 
@@ -116,11 +142,37 @@ Signup is enabled only on the short-lived in-process bootstrap auth instance; ap
 
 Any error before commit aborts the outer transaction, so user/account/session/organization/member writes roll back together. The advisory lock serializes bootstrap invocations; after the first commit, the next invocation refuses because records exist. If the connection fails during commit or post-commit verification, the outcome may be uncertain: **do not rerun**. Have an administrator perform read-only checks and use a separately reviewed recovery procedure. No bootstrap was executed and no records were created during implementation or validation.
 
-Better Auth's rate limiter is enabled in production and configured with
-`storage: "database"` (`src/lib/auth.ts`), backed by the `auth.rate_limits` table
-created by `drizzle/0003_auth_rate_limits.sql`. This shares limiter state across
-serverless instances, replacing the earlier in-memory default. The table and the
-runtime role's grants for it are provisioned by the migration and the role SQL
-above. A production-mode smoke test against staging confirmed the database store
-throttles repeated sign-in attempts; no production role, database branch, or
-deployed configuration was verified.
+## Rate limiting and public enquiries
+
+Better Auth's authentication limiter is configured with `storage: "database"`
+in `src/lib/auth.ts`, using `auth.rate_limits` from
+`drizzle/0003_auth_rate_limits.sql`. It shares authentication limiter state
+across server instances. A production-mode smoke test against staging previously
+confirmed repeated sign-in attempts are throttled. This is evidence about the
+authentication limiter only. That staging smoke test did not use or verify a
+production role or deployed production configuration; those are tracked
+separately in the current production investigation.
+
+`POST /api/public/enquiries` is a separate unauthenticated endpoint. It checks
+JSON content type, a 20 KB body limit, allowed field names, required name/email/
+message, length bounds, basic email/phone formats, and an allowed enquiry type.
+A valid submission creates a CRM account, contact, and note in one transaction.
+An HMAC fingerprint and PostgreSQL transaction advisory lock serialize exact
+repeats; an exact matching submission within ten minutes returns generic
+success without creating another record set. Changed content remains a new
+enquiry. There is no CAPTCHA or honeypot. The handler returns generic server
+errors and does not expose SQL/database details.
+
+Its organization setting is `PUBLIC_ENQUIRY_ORGANIZATION_ID`. The handler
+requires the configured row in `auth.organizations` to match both slug
+`oeg-office` and name `OEG Office`, and fails with a generic 503 if it does not.
+Set the value only after reading the ID from the actual production row. That
+row is not present in the currently inspected production schema, so its ID is
+not known. Do not invent or copy an ID from another branch.
+
+The endpoint applies five requests per client address, OEG organization, and
+UTC hour through an atomic upsert in `auth.rate_limits`. Its key is a
+purpose-separated HMAC; raw client addresses are not stored. Cleanup removes
+expired enquiry-prefixed keys in bounded batches. Production reconciliation
+must create `auth.rate_limits` and preserve its runtime grants. Confirm the
+trusted client-IP header at the Vercel edge before relying on it.

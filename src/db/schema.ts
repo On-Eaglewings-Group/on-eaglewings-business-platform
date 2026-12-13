@@ -89,7 +89,7 @@ export const roles = pgTable(
     id: uuid("id").defaultRandom().primaryKey(),
     roleKey: varchar("role_key", { length: 40 }).notNull(),
     name: varchar("name", { length: 80 }).notNull(),
-    description: varchar("description"),
+    description: text("description"),
     isSystemRole: boolean("is_system_role").default(true).notNull(),
     createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
   },
@@ -279,7 +279,7 @@ export const opportunities = pgTable(
   "opportunities",
   {
     id: uuid("id").defaultRandom().primaryKey(),
-    organizationId: text("organization_id").references(() => organizations.id, {
+    organizationId: text("organization_id").notNull().references(() => organizations.id, {
       onDelete: "restrict",
     }),
     accountId: uuid("account_id").references(() => crmAccounts.id, {
@@ -345,7 +345,7 @@ export const clientProjects = pgTable(
     startDate: date("start_date", { mode: "date" }),
     targetEndDate: date("target_end_date", { mode: "date" }),
     completedAt: timestamp("completed_at", { withTimezone: true }),
-    contractValue: numeric("contract_value"),
+    contractValue: numeric("contract_value", { precision: 14, scale: 2 }),
     currency: char("currency", { length: 3 }),
     createdBy: uuid("created_by").references(() => appUsers.id, { onDelete: "set null" }),
     createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
@@ -437,7 +437,7 @@ export const followUps = pgTable(
   "follow_ups",
   {
     id: uuid("id").defaultRandom().primaryKey(),
-    organizationId: text("organization_id").references(() => organizations.id, {
+    organizationId: text("organization_id").notNull().references(() => organizations.id, {
       onDelete: "restrict",
     }),
     accountId: uuid("account_id").references(() => crmAccounts.id, {

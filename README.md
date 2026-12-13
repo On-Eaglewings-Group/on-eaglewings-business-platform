@@ -50,19 +50,25 @@ endpoint-to-branch mapping. See
 
 ## Production readiness
 
-The application code, database schema, authentication, and tenant isolation are
-implemented. Before production use, the operator must still complete the
-environment- and data-dependent steps that cannot be done from source:
+**Production release is blocked.** The production Neon branch has 12 existing
+public tables and 54 rows in shared role/permission configuration; the user,
+CRM, project, division, and audit tables are empty in the latest aggregate
+inspection. It has no `auth` or `drizzle` schema, migration ledger, tenant
+`organization_id` columns, or RLS policies. Production already has an
+`oeg_office_app` login with CRUD on all 12 existing tables and broad default
+grants for future tables; it is not the `oeg_app` role used on staging and
+verification. The checked-in RLS migration must not be applied blindly.
+Production needs an approved, data-preserving reconciliation and a reviewed
+decision on the existing runtime role.
 
-- point `DATABASE_URL` at the production database and confirm it is **not** the
-  staging endpoint (the app fails closed if it is);
-- run the runtime role without `BYPASSRLS`/superuser and complete the reviewed
-  tenant isolation work in
-  [`drizzle/0004_rls_tenant_isolation.draft.sql`](./drizzle/0004_rls_tenant_isolation.draft.sql);
-- verify HTTPS, security headers, CSP, and shared authentication rate limiting
-  at the deployed origin;
-- establish backup/restore and migration procedures.
-
-See [`docs/production/`](./docs/production) for the deployment, migration,
-rollback, and release-checklist runbooks. No migration or environment setup is
-performed by the application build.
+Staging and the separate baseline-verification branch have verified tenant
+RLS and migration state. That isolated verification does not establish
+production readiness. The production deployment was last documented as not
+live. Public DNS returned NXDOMAIN for its custom domain on 2026-12-10; Vercel
+association and current DNS target still require authenticated verification. See
+[`docs/production/`](./docs/production) for the current branch evidence, exact
+configuration checklist, migration constraints, rollback plan, and release
+gates. The read-only table inventory, counts, schema comparison, role grants,
+backup status, and proposed sequence are in
+[`production-data-reconciliation.md`](./docs/production/production-data-reconciliation.md).
+Application builds do not migrate databases or configure environments.

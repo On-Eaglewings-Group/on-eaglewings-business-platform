@@ -1,145 +1,136 @@
 # Database Migration Guide
 
-## Configuration
+## Current branch status (read-only inspection, 9 December 2026)
 
-`drizzle.config.ts` is intentionally restricted to the Better Auth schema:
+The local journal `drizzle/meta/_journal.json` contains the ordered entries
+`0000` through `0004`. The OEG Office staging branch
+(`br-summer-band-bh2cgd1q`) and the separate baseline-verification
+project/branch currently have the matching five migration ledger rows. Their
+schema inventory includes eight `auth` tables, fourteen `public` tables, and
+the `drizzle` ledger; all nine tenant tables have RLS enabled and forced, with
+four policies each.
 
-- `schema: ["./src/db/auth-schema.ts"]`
-- `schemaFilter: ["auth"]`
+The actual production target is Neon project `OEG-Office`
+(`autumn-paper-57951420`), branch `production`
+(`br-lively-heart-bhhc2fce`), database `neondb`. Its read-only catalog currently
+has twelve `public` tables and no `auth` schema, `drizzle` schema, migration
+ledger, `organization_id` columns, or RLS policies. Those existing public
+tables are owned by `neondb_owner`. Production has an `oeg_office_app` login,
+not the `oeg_app` role used by staging and verification. The production login
+currently has CRUD grants on all 12 public tables and broad default grants for
+new public tables and sequences. Its schema is not ready for the current
+application.
 
-It reads only `OEG_STAGING_DATABASE_URL` (never `DATABASE_URL`) and requires the
-approved Neon staging hostname, database `neondb`, and `sslmode=require`. Do not
-use this configuration to generate business-schema migrations: it excludes the
-`public` business tables.
+The latest aggregate count found 54 rows in roles, permissions, and
+role_permissions; app_users, audit logs, CRM, projects, and divisions were
+empty. Column definitions and base constraints mostly match Drizzle. The known
+type differences are client_projects.contract_value (production numeric(14,2),
+Drizzle unconstrained numeric) and roles.description (production text, Drizzle
+unbounded varchar). See
+[`production-data-reconciliation.md`](production-data-reconciliation.md) for
+the complete inventory and proposed additive reconciliation.
 
-## Migration inventory and reconciliation status (0000–0004)
+| Migration | Staging | Isolated verification | Production |
+| --- | --- | --- | --- |
+| `0000_common_gauntlet.sql` | Applied; ledger row present | Applied; ledger row present | No auth schema or ledger; not applied |
+| `0001_organization_scope.sql` | Applied; ledger row present | Applied; ledger row present | Existing tables lack organization columns; not applied |
+| `0002_opportunities_and_follow_ups.sql` | Applied; ledger row present | Applied; ledger row present | `opportunities` / `follow_ups` absent; not applied |
+| `0003_auth_rate_limits.sql` | Applied; ledger row present | Applied; ledger row present | No auth schema; not applied |
+| `0004_rls_tenant_isolation.sql` | Applied; ledger row present | Applied; ledger row present | RLS disabled; no policies; not applied |
 
-Hashes are SHA-256 of the file bytes (Drizzle's `hash` is the SHA-256 of the
-entire `.sql` file). The staging ledger and journal are now consistent: `0002`,
-`0003`, and `0004` were registered in `drizzle.__drizzle_migrations` and the
-journal **without** re-running their SQL, and `0002`/`0003`/`0004` are applied
-on staging.
+On staging and verification, each ledger hash and `created_at` matches the
+local migration file and journal. The journal entries are indices 0–4 with
+strictly increasing timestamps. There is no journal/ledger gap on those two
+branches. Production has no `drizzle.__drizzle_migrations` table, so migration
+history cannot be inferred or stamped from production evidence.
 
-| File | SHA-256 | Schema | Journal (`_journal.json`) | Staging ledger | Schema evidence | Recommendation | Risk |
-| --- | --- | --- | --- | --- | --- | --- | --- |
-| `0000_common_gauntlet.sql` | `1bc233a0…91991` | `auth` | idx 0, when `1796237554678` | applied | `auth.*` tables exist | Keep as-is | low |
-| `0001_organization_scope.sql` | `7c6e6a9f…ea1a` | `public` | idx 1, when `1796250454966` | applied | seven business tables have `organization_id` + constraints | Keep as-is | low |
-| `0002_opportunities_and_follow_ups.sql` | `af8a574b…e4a7` | `public` | idx 2, when `1796250600000` | recorded | `opportunities` and `follow_ups` exist in staging | Registered; do **not** re-run | low |
-| `0003_auth_rate_limits.sql` | `00a2bcf6…36f9` | `auth` | idx 3, when `1796251200000` | recorded | `auth.rate_limits` exists in staging | Registered; do **not** re-run | low |
-| `0004_rls_tenant_isolation.sql` | `4af0fce2…cae53` | `public` | idx 4, when `1796251800000` | applied | all 9 tables ENABLE+FORCE RLS, 4 policies each | Applied on staging; apply to production via a reviewed procedure | medium |
+## Production migration restriction
 
-## Statement-level analysis of `0002` and `0003`
+Do not apply `0000`–`0004` or `drizzle/baseline/full-schema-baseline.sql`
+blindly to the current production branch. The existing base columns and
+constraints have been inspected and mostly match
+the Drizzle schema. Tenant columns/relationships, auth structures, opportunities,
+follow_ups, the ledger, and RLS are missing. The contract_value precision and
+roles.description type differences need explicit decisions.
+`CREATE TABLE IF NOT EXISTS` in the fresh-install baseline will skip
+already existing tables and does not add missing tenant columns. It is not an
+in-place migration or a production repair plan.
 
-Both files are written with `CREATE TABLE IF NOT EXISTS` and
-`CREATE INDEX IF NOT EXISTS`, so every statement is already satisfied by the
-live staging schema; re-running them is a no-op but is explicitly not required.
+Before any production DDL, inspect and map the existing production rows using
+trusted business evidence, design a reviewed data-preserving migration, decide
+how ambiguous/unattributed rows are handled, and record a recoverable restore
+point. Do not invent an organization or assign rows arbitrarily. Review
+[`rollback.md`](rollback.md). No migration or production write was performed
+for this documentation update.
 
-`0002_opportunities_and_follow_ups.sql`
+`drizzle.config.ts` is restricted to the Better Auth `auth` schema and the
+approved staging connection; it must not be used to generate or apply
+production migrations. The baseline verification report below proves only that
+the baseline can build a clean isolated database. It does not prove production
+readiness or safe in-place reconciliation.
 
-| Statement | Status | Evidence |
+## Migration files and intended effects
+
+| File | Intended effect | Production note |
 | --- | --- | --- |
-| `CREATE TABLE IF NOT EXISTS public.opportunities` (+ its inline checks, unique, composite FKs) | Applied | table present in staging |
-| `CREATE INDEX IF NOT EXISTS opportunities_organization_id_index / _account_id_index / _division_id_index` | Presumed applied (created with the table) | table present; per-index catalog check pending |
-| `CREATE TABLE IF NOT EXISTS public.follow_ups` (+ its inline checks, unique, composite FK) | Applied | table present in staging |
-| `CREATE INDEX IF NOT EXISTS follow_ups_organization_id_index / _account_id_index` | Presumed applied | table present; per-index catalog check pending |
+| `0000_common_gauntlet.sql` | Creates the Better Auth `auth` schema and its seven core tables. The Drizzle runner separately manages its migration ledger. | `auth` is absent on production, but this alone does not make the whole chain safe. |
+| `0001_organization_scope.sql` | Adds organization scope, checks, composite keys, and indexes to seven existing business tables. | Requires review against the current production table definitions and existing rows. |
+| `0002_opportunities_and_follow_ups.sql` | Creates `opportunities` and `follow_ups`. | Both tables are absent on production. |
+| `0003_auth_rate_limits.sql` | Creates Better Auth's shared `auth.rate_limits` table. | `auth` is absent on production. |
+| `0004_rls_tenant_isolation.sql` | Enables and forces RLS on nine tenant tables and creates four policies per table. | Production has no `organization_id` columns or policies; do not apply before schema/data reconciliation. |
 
-`0003_auth_rate_limits.sql`
+## Role provisioning scope
 
-| Statement | Status | Evidence |
-| --- | --- | --- |
-| `CREATE TABLE IF NOT EXISTS auth.rate_limits` (+ unique key on `key`) | Applied | table present in staging |
+`drizzle/runtime-app-role.provisioning.sql` is explicitly scoped to the isolated
+verification project `OEG-Office-Baseline-Verification`
+(`small-block-61619058`), branch `baseline-verify-20261208`
+(`br-spring-leaf-bgirsia0`). Do not run it against staging or production.
 
-Nothing is missing and nothing differs at the table level. The only gap is
-bookkeeping: neither file is registered in the journal nor recorded in the
-ledger. A read-only catalog check (`pg_indexes`, `pg_constraint`) can confirm the
-per-index detail before final sign-off; it is not required to register the files,
-because the statements are already idempotent.
+Read-only inspection currently finds `oeg_app` on staging and the isolated
+verification branch. On both, it is a login role without superuser,
+`BYPASSRLS`, database-creation, or role-creation rights; it owns no relations
+and has no `drizzle` schema access. Its effective grants were inspected on the
+verification branch. The current SQL file's scope is verification-only; the
+provisioning method/timing of the staging role was not independently established
+in this review. Production has a differently named `oeg_office_app` login.
+That production role has CRUD on all 12 current public tables and receives
+future table/sequence grants through default ACLs for objects created by
+`neondb_owner`. It is not yet approved as the application's production role.
 
-## Journal repair and safe timestamp / index sequencing
+A separate production role script is present at
+`drizzle/runtime-app-role.production.provisioning.sql`, but it models creation
+of a new `oeg_app` role and does not reconcile `oeg_office_app` or the current
+default ACLs. It is not ready to execute and has not been run. The owner must
+choose whether to restrict the existing login or prepare a separate one.
+PostgreSQL cannot verify a Neon project/branch ID; any future operator must
+independently confirm the target in the Neon control plane.
 
-The journal and the ledger must be made consistent **without** re-running the
-already-applied SQL. The migrator only applies a journal entry when the largest
-recorded `created_at` is strictly less than the entry's `when`, so recording the
-matching ledger rows makes `drizzle-kit migrate` a no-op for `0002`/`0003`.
+## Migration rules
 
-Proposed journal entries (insert after idx 1, strict `when` ordering):
-
-| idx | tag | when |
-| --- | --- | --- |
-| 2 | `0002_opportunities_and_follow_ups` | `1796250600000` |
-| 3 | `0003_auth_rate_limits` | `1796251200000` |
-| 4 | `0004_rls_tenant_isolation` (when approved) | `1796251800000` |
-
-Exact journal entries to append:
-
-```json
-{ "idx": 2, "version": "7", "when": 1796250600000, "tag": "0002_opportunities_and_follow_ups", "breakpoints": true },
-{ "idx": 3, "version": "7", "when": 1796251200000, "tag": "0003_auth_rate_limits", "breakpoints": true }
-```
-
-Matching ledger rows (run only after approval; uses the file hashes above and
-does not execute any migration SQL):
-
-```sql
-INSERT INTO drizzle.__drizzle_migrations (hash, created_at) VALUES
-  ('af8a574bbb506c7902c1657e30a064245d6f8ada2b0e25f5bda75fd44fa7e4a7', 1796250600000),
-  ('00a2bcf69198b7b5895526d17992b6ff1708d61995f71291656e6d31946e36f9', 1796251200000);
-```
-
-### Hazard 1 — generated timestamps are earlier than the journal
-
-`drizzle-kit generate` stamps each new entry with `Date.now()`, which is roughly
-`1.76 × 10¹²` today — **less** than the existing journal values
-(`1.796 × 10¹²`). Because the migrator's gate is `lastCreatedAt < entry.when`,
-a freshly generated migration would be skipped. After any future `generate`,
-manually raise the new entry's `when` above the current maximum (journal and
-ledger), keeping index order.
-
-### Hazard 2 — index sequencing vs. the RLS draft
-
-`drizzle-kit generate` derives the next file index from `journal.entries.length`.
-With only two entries it would mint `0002_*`, colliding with the existing
-`0002` file. Registering `0002`/`0003` (idx 2/3) makes the next generated index
-`0004`. Because the RLS migration is intended to be the next real migration and
-already uses the `0004` prefix, promote the draft to
-`0004_rls_tenant_isolation.sql` and add journal idx 4 — do not let `generate`
-mint a competing `0004`.
-
-### Hazard 3 — snapshot chain is incomplete
-
-Snapshots exist only for `0000` and `0001`; `0002_snapshot.json` and
-`0003_snapshot.json` are absent, so `drizzle-kit generate` would diff the live
-schema against the `0001` snapshot and re-emit `CREATE TABLE "opportunities"`
-(without `IF NOT EXISTS`) and `auth.rate_limits`. Until the snapshot chain is
-rebuilt, hand-author migrations (as `0000`–`0004` already are) and do not rely on
-`generate`. Rebuilding snapshots is a separate, reviewed task.
-
-### Do not
-
-- Do not re-run `0002`/`0003` SQL merely because they are missing from the
-  ledger.
-- Do not add journal entries without the matching ledger rows (or vice versa).
-- Do not run `drizzle-kit migrate` against staging or production without
-  approval.
-
-## Rules for any migration
-
-1. Generate offline; never treat generated output as proof of live equivalence.
-2. Read every statement and remove anything unrelated or destructive.
-3. Confirm compatibility with existing rows (especially nullable
-   `organization_id` and the `NOT VALID` checks).
-4. Keep the journal `when` values strictly increasing and above the largest
-   ledger `created_at`.
-5. Document the purpose, risk, and reverse.
-6. Do not execute against any database — staging or production — without
-   explicit approval. Review `docs/production/rollback.md` first.
+1. Inspect the exact target branch and its data before planning DDL.
+2. Design production changes as explicit reviewed migrations; do not use the
+   fresh-install baseline to patch existing tables.
+3. Verify every statement, constraint, backfill, policy, and effective role
+   privilege against the intended production state.
+4. Keep journal indices and timestamps ordered, and keep the production ledger
+   consistent with the exact migration files that were actually applied.
+5. Separate migration credentials from application runtime credentials. Never
+   grant the runtime role access to the `drizzle` migration schema.
+6. Do not execute any production migration or role provisioning without an
+   approved change and recovery plan.
 
 ## Legacy rows and nullability
 
-The seven `organization_id` columns stay nullable. Do not validate the
-`NOT VALID` checks or add `NOT NULL` until every legacy row has verified
-ownership established from trusted evidence. Do not invent owners and do not
-expose legacy rows through tenant APIs in the meantime.
+On staging and the verification baseline, seven pre-existing business tables
+have nullable `organization_id` columns with `CHECK (organization_id IS NOT
+NULL) NOT VALID` constraints. Do not validate those checks or add `NOT NULL`
+until every existing row has verified ownership established from trusted
+evidence. Do not invent owners or expose unattributed rows through tenant APIs.
+Production is in an earlier schema state: its existing tables have no
+`organization_id` columns. The latest aggregate inspection found zero rows in
+the seven existing tenant tables, but counts must be repeated during the change
+window. Do not infer from this snapshot that another database or system has no
+company data.
 
 ## Migration-provenance gap (Phase 1A finding)
 
@@ -191,9 +182,10 @@ Design constraints honoured:
   `drizzle/meta/_journal.json`, so `drizzle-kit migrate` never reads or applies
   it. The committed migration history and the `drizzle.__drizzle_migrations`
   ledger are untouched and remain the source of truth.
-- Every statement is idempotent and the file contains **no** `DROP TABLE`,
-  `TRUNCATE`, `DELETE` or `ALTER COLUMN`. Applying it where the objects already
-  exist is a no-op.
+- The file contains **no** `DROP TABLE`, `TRUNCATE`, `DELETE` or `ALTER COLUMN`.
+  It is intended for an empty database or one matching this baseline. Its
+  `CREATE TABLE IF NOT EXISTS` statements skip existing tables; it does not add
+  missing columns to them and is not a reconciliation migration.
 - It is never applied to the existing staging or production database.
 
 ### Rollback strategy
@@ -204,41 +196,16 @@ fresh install) or explicitly dropping the created objects. Never run such a
 rollback against staging or production. The rollback for the normal migration
 chain is unchanged (see `docs/production/rollback.md`).
 
-## Fresh-install verification
+## Baseline verification history
 
-**Environment limitation.** This working environment has no local PostgreSQL,
-no `psql` and no container runtime, so an isolated test database could not be
-provisioned within the available free resources. Per the Phase 1A constraints
-(never run migrations against staging as an experiment), the baseline was
-**not** applied anywhere. Verification was therefore performed without writes:
+### Phase 1A initial report (historical)
 
-1. **Repository fidelity** — every column, constraint, index, foreign key and
-   RLS policy in the baseline was reconciled against `src/db/schema.ts`,
-   `src/db/auth-schema.ts` and the effects of `0000`–`0004`.
-2. **Live-schema reconciliation** — a read-only inspection of the approved
-   staging database (`scripts/inspect-schema.mjs`, `SELECT`-only against
-   `information_schema` / `pg_catalog`) confirmed the 22 tables (8 `auth` + 14
-   `public`), the tenant constraints, and the nine RLS tables with four
-   policies each.
-3. **Static safety checks** — an automated test asserts the baseline is absent
-   from the journal, creates all 22 tables, applies RLS to the nine tenant
-   tables, and contains no destructive statement
-   (`scripts/migration-reproducibility.test.mjs`).
-
-To complete end-to-end verification once an isolated PostgreSQL database is
-available (free tier, local install or ephemeral container):
-
-```text
-1. Create an empty database and a privileged administrator role.
-2. Apply drizzle/baseline/full-schema-baseline.sql once.
-3. Stamp drizzle.__drizzle_migrations with the 0000-0004 hash/created_at rows
-   so the ledger matches meta/_journal.json.
-4. Run the read-only verification:  node scripts/inspect-schema.mjs (pointed at
-   the isolated database via an isolated env var).
-5. Confirm 22 tables, 9 RLS tables x 4 policies, and then `drizzle-kit migrate`
-   is a no-op.
-```
-
+Before Phase H, the available environment had no local PostgreSQL, `psql`, or
+container runtime. At that stage the baseline was not applied and review was
+read-only/static. Phase H later resolved this limitation through an isolated
+Neon verification database, as detailed below. Do not follow the former
+Phase 1A proposal to use staging-restricted inspection scripts against a
+recovery or production target.
 ### End-to-end verification — completed 8 December 2026 (Phase H)
 
 The environment limitation described above is now **resolved**: the isolated
@@ -360,8 +327,8 @@ and must not be compared with that figure.
 
 Phase H did not modify the production database, the staging database, the
 legacy database endpoint, application source files, Git history or the working
-tree, or the existing application security architecture. No `oeg_app` runtime
-role was provisioned on the verification branch. Git reference at execution:
+tree, or the existing application security architecture. At the end of Phase H
+no `oeg_app` runtime role had been provisioned on the verification branch. Git reference at execution:
 HEAD `88ca39d` on `transfer/complete-project`, tracked working tree clean.
 
 #### Conclusion and limitations
@@ -378,6 +345,17 @@ application traffic; or production migration or reconciliation safety.
 
 The verification project and branch remain preserved for review.
 
+#### Current role status after Phase H
+
+A later read-only inspection found `oeg_app` present on both staging and the
+verification branch. On the verification branch its current attributes and
+grants match the least-privilege intent of the verification-only SQL file; it
+owns no relations and has no `drizzle` schema access. The Phase H statement
+above records the historical state at that phase and is not the current role
+status. Production still has no role named `oeg_app`; the later read-only
+production inspection found `oeg_office_app` with broad CRUD and default grants.
+This production role was not provisioned by the verification-only script.
+
 ## Recovery procedure (disaster recovery into a fresh database)
 
 ```text
@@ -386,11 +364,13 @@ The verification project and branch remain preserved for review.
 3. Restore the data from the latest backup (pg_dump/pg_restore or Neon branch).
 4. Stamp drizzle.__drizzle_migrations with the 0000-0004 rows (hash + when) so
    the ledger matches meta/_journal.json; do not re-run 0002-0004 SQL.
-5. Provision the least-privilege runtime role with
-   drizzle/runtime-app-role.provisioning.sql.
-6. Verify read-only with scripts/inspect-schema.mjs and scripts/verify-readiness.mjs.
+5. Create and review a target-specific least-privilege runtime-role script for
+   the recovered target. Do not reuse
+   `drizzle/runtime-app-role.provisioning.sql`; it is restricted to the
+   isolated verification branch, and the production-specific script is bound
+   to the OEG Office production branch only.
+6. Use an approved, target-specific read-only catalog review to verify the restored schema and role. `scripts/inspect-schema.mjs` is staging-only, and `scripts/verify-readiness.mjs` checks table presence but does not verify tenant isolation, policies, or grants; do not use either as production sign-off.
 ```
 
 Do not point an application or the migrator at the recovered database until
 steps 4-6 pass.
-

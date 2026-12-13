@@ -7,7 +7,7 @@
     "build": "next build",
     "start": "next start",
     "lint": "eslint src scripts next.config.ts drizzle.config.ts",
-    "test": "node --experimental-strip-types --test scripts/bootstrap-first-owner.test.mjs scripts/security-hardening.test.mjs scripts/api-validation.test.mjs scripts/api-authorization.test.mjs scripts/tenant-isolation.test.mjs scripts/database-config.test.mjs scripts/migration-reproducibility.test.mjs scripts/rbac-architecture.test.mjs scripts/observability-logging.test.mjs",
+    "test": "node --experimental-strip-types --test scripts/bootstrap-first-owner.test.mjs scripts/security-hardening.test.mjs scripts/api-validation.test.mjs scripts/api-authorization.test.mjs scripts/public-enquiries.test.mjs scripts/tenant-isolation.test.mjs scripts/runtime-role-grants.test.mjs scripts/database-config.test.mjs scripts/migration-reproducibility.test.mjs scripts/rbac-architecture.test.mjs scripts/observability-logging.test.mjs",
     "test:bootstrap": "node --experimental-strip-types --test scripts/bootstrap-first-owner.test.mjs",
     "bootstrap:owner": "node --experimental-strip-types scripts/bootstrap-first-owner.mjs",
     "verify:readiness": "node scripts/verify-readiness.mjs"

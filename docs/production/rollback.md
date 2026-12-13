@@ -31,10 +31,13 @@ documented reverse. Rules:
 
 ## Backup and restore
 
-- Rely on the platform's point-in-time restore (Neon branch history) for
-  catastrophic recovery.
-- Before any schema change, confirm a recent restore point exists and record its
-  timestamp in the change ticket.
+- Neon point-in-time restore branches from retained history can support
+  recovery. Production currently reports a six-hour history window, no manual
+  snapshots, and no snapshot schedule; no restore has been verified. This is
+  not a verified long-term backup.
+- Before any schema change, confirm the effective restore window and limits,
+  establish a recovery point, rehearse it on a separate branch, and record its
+  timestamp and verification results in the change ticket.
 - After a restore, re-verify the runtime role and RLS state, then re-run the
   acceptance checks.
 
@@ -44,5 +47,7 @@ documented reverse. Rules:
   `DATABASE_URL` are set and valid; the app fails closed when either is missing.
 - **All tenant data appears empty:** verify `activeOrganizationId` on the
   session and that the runtime role has the expected privileges.
-- **Rate-limit failures:** confirm `auth.rate_limits` exists and the app can
-  write to it.
+- **Better Auth sign-in rate-limit failures:** confirm `auth.rate_limits` exists
+  and the app can write to it. Public enquiries also use this table with a
+  separate key prefix and hourly cleanup rule; confirm that the table and
+  runtime grants are present after production reconciliation.
