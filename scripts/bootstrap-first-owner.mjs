@@ -1,5 +1,5 @@
 import { existsSync } from "node:fs";
-import { createInterface } from "node:readline";
+import { randomUUID } from "node:crypto";
 import { fileURLToPath } from "node:url";
 import { resolve } from "node:path";
 import { Pool } from "pg";
@@ -10,16 +10,16 @@ import { betterAuth } from "better-auth";
 import { drizzleAdapter } from "@better-auth/drizzle-adapter";
 import { organization } from "better-auth/plugins";
 import { authTables } from "../src/db/auth-schema.ts";
+import { OEG_OWNER } from "../src/lib/auth/google-owner-policy.ts";
 
 const STAGING_HOSTNAMES = new Set([
-  "ep-weathered-meadow-bhmx8z4j.c-10.eu-central-1.aws.neon.tech",
-  "ep-weathered-meadow-bhmx8z4j-pooler.c-10.eu-central-1.aws.neon.tech",
+  "ep-solitary-dew-bhcvubip.c-10.eu-central-1.aws.neon.tech",
 ]);
 const STAGING_DATABASE = "neondb";
 const INTERNAL_AUTH_ORIGIN = "https://oeg-office-bootstrap.invalid";
 const SESSION_COOKIE_NAME = "__Secure-oeg-bootstrap.session_token";
 const BOOTSTRAP_LOCK = sql`SELECT pg_advisory_xact_lock(74120311, 1)`;
-const OWNER_EMAIL = "oneaglewingsgroup@gmail.com";
+const OWNER_EMAIL = OEG_OWNER.email;
 const ORGANIZATION_NAME = "OEG Office";
 const ORGANIZATION_SLUG = "oeg-office";
 const PASSWORD_MIN_LENGTH = 8;
@@ -30,6 +30,10 @@ export class BootstrapAbort extends Error {
     super(message);
     this.name = "BootstrapAbort";
   }
+}
+
+export function generateBootstrapId({ model }) {
+  return model === "user" ? OEG_OWNER.id : randomUUID();
 }
 
 export function assertInvocation(args, nodeEnv) {
@@ -65,6 +69,7 @@ export function validateStagingDatabaseUrl(connectionString) {
     !STAGING_HOSTNAMES.has(url.hostname) ||
     url.pathname !== `/${STAGING_DATABASE}` ||
     !url.username ||
+    ["oeg_app", "oeg_office_app"].includes(decodeURIComponent(url.username).toLowerCase()) ||
     !url.password ||
     url.hash ||
     (url.port && url.port !== "5432") ||
@@ -116,19 +121,18 @@ export function validatePassword(password, confirmation) {
   return password;
 }
 
-export function createVisibleTerminalPrompt({
+export function createHiddenTerminalPrompt({
   input = process.stdin,
   output = process.stdout,
-  createReadline = createInterface,
 } = {}) {
-  if (!input.isTTY || !output.isTTY) {
+  if (!input.isTTY || typeof input.setRawMode !== "function" || !output.isTTY) {
     throw new BootstrapAbort(
-      "An interactive terminal is required for password entry."
+      "A local interactive terminal with hidden password input is required."
     );
   }
 
-  const readline = createReadline({ input, output, terminal: true });
   let closed = false;
+  let currentReject;
 
   return {
     ask(prompt) {
@@ -139,42 +143,70 @@ export function createVisibleTerminalPrompt({
       }
 
       return new Promise((resolvePrompt, rejectPrompt) => {
+        const chars = [];
         let finished = false;
+        const wasPaused = input.isPaused?.() ?? false;
+        const wasRaw = input.isRaw ?? false;
         const cleanup = () => {
           if (finished) return;
           finished = true;
-          readline.removeListener("SIGINT", onInterrupt);
-          readline.removeListener("close", onClose);
+          input.removeListener("data", onData);
+          input.removeListener("end", onEnd);
+          input.removeListener("close", onEnd);
+          try {
+            input.setRawMode(wasRaw);
+          } catch {
+            // Best effort restoration; the original terminal error is reported safely.
+          }
+          if (wasPaused) input.pause();
+          currentReject = undefined;
         };
-        const onInterrupt = () => {
+        const fail = (message) => {
           cleanup();
-          rejectPrompt(new BootstrapAbort("Password entry was cancelled."));
+          chars.fill("");
+          rejectPrompt(new BootstrapAbort(message));
         };
-        const onClose = () => {
-          cleanup();
-          rejectPrompt(new BootstrapAbort("Password entry was interrupted."));
+        currentReject = fail;
+        const onData = (chunk) => {
+          for (const char of Buffer.isBuffer(chunk) ? chunk.toString("utf8") : String(chunk)) {
+            if (char === "\u0003") return fail("Password entry was cancelled.");
+            if (char === "\u0004") return fail("Password entry was interrupted.");
+            if (char === "\r" || char === "\n") {
+              cleanup();
+              resolvePrompt(chars.join(""));
+              return;
+            }
+            if (char === "\u007f" || char === "\b") {
+              chars.pop();
+              continue;
+            }
+            if (char >= " ") chars.push(char);
+          }
         };
-
-        readline.once("SIGINT", onInterrupt);
-        readline.once("close", onClose);
-        readline.question(prompt, (answer) => {
-          cleanup();
-          resolvePrompt(answer);
-        });
+        try {
+          input.setRawMode(true);
+          input.on("data", onData);
+          input.once("end", onEnd);
+          input.once("close", onEnd);
+          input.resume();
+          output.write(prompt);
+        } catch {
+          fail("Hidden password input could not be enabled.");
+        }
+        function onEnd() {
+          fail("Password entry was interrupted.");
+        }
       });
     },
     close() {
       if (closed) return;
       closed = true;
-      readline.close();
+      currentReject?.("Password entry was interrupted.");
     },
   };
 }
 
-export async function collectInitialOwnerPassword(ask, output = process.stdout) {
-  output.write(
-    "WARNING: Your password will be visible on screen while you type.\n",
-  );
+export async function collectInitialOwnerPassword(ask) {
   const password = await ask("Initial owner password: ");
   const confirmation = await ask("Confirm password: ");
   return validatePassword(password, confirmation);
@@ -205,6 +237,7 @@ function makeBootstrapAuth(transaction, secret) {
       cookiePrefix: "oeg-bootstrap",
       useSecureCookies: true,
       trustedProxyHeaders: false,
+      generateId: generateBootstrapId,
     },
   });
 }
@@ -316,6 +349,7 @@ async function verifyWithinTransaction(
     .limit(1);
 
   if (
+    user?.id !== OEG_OWNER.id ||
     user?.email !== OWNER_EMAIL ||
     organizationRow?.slug !== ORGANIZATION_SLUG ||
     membership?.role !== "owner" ||
@@ -358,6 +392,7 @@ async function verifyCommittedState(database, { userId, organizationId }) {
     .limit(1);
 
   if (
+    user?.id !== OEG_OWNER.id ||
     user?.email !== OWNER_EMAIL ||
     organizationRow?.slug !== ORGANIZATION_SLUG ||
     membership?.role !== "owner" ||
@@ -409,7 +444,7 @@ export async function runBootstrap(
       );
       const userId = signUpData?.user?.id;
       if (
-        typeof userId !== "string" ||
+        userId !== OEG_OWNER.id ||
         typeof signUpData?.token !== "string"
       ) {
         throw new BootstrapAbort(
@@ -534,7 +569,7 @@ async function main() {
       "OEG_STAGING_DATABASE_URL is required; DATABASE_URL is never used by this command."
     );
   }
-  validateStagingDatabaseUrl(connectionString);
+  const target = validateStagingDatabaseUrl(connectionString);
 
   const secret = process.env.BETTER_AUTH_SECRET?.trim();
   if (!secret || secret.length < 32) {
@@ -551,12 +586,9 @@ async function main() {
   let password = "";
   let pool;
   try {
-    const terminalPrompt = createVisibleTerminalPrompt();
+    const terminalPrompt = createHiddenTerminalPrompt();
     try {
-      password = await collectInitialOwnerPassword(
-        terminalPrompt.ask,
-        process.stdout,
-      );
+      password = await collectInitialOwnerPassword(terminalPrompt.ask);
     } finally {
       terminalPrompt.close();
     }
@@ -566,6 +598,18 @@ async function main() {
       max: 1,
       connectionTimeoutMillis: 10000,
     });
+    const identity = (await pool.query(
+      `SELECT current_user AS role, current_database() AS database`,
+    )).rows[0];
+    if (
+      identity.role !== decodeURIComponent(target.username) ||
+      ["oeg_app", "oeg_office_app"].includes(identity.role.toLowerCase()) ||
+      identity.database !== STAGING_DATABASE
+    ) {
+      throw new BootstrapAbort(
+        "The connected database role or database does not match the approved staging operator target."
+      );
+    }
     const database = drizzle(pool, { schema: authTables });
     await runBootstrap(database, secret, password);
     process.stdout.write(

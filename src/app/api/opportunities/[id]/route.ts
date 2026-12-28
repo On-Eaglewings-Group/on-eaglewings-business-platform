@@ -39,6 +39,7 @@ const allowedKeys = new Set([
   "accountId",
   "divisionId",
   "value",
+  "actualRevenue",
   "currency",
   "stage",
   "probability",
@@ -94,6 +95,14 @@ export async function PATCH(request: Request, { params }: RouteContext) {
       const valueNum = readOptionalNumberField(body, "value", { min: 0 });
       updates.value =
         valueNum !== undefined && valueNum !== null ? String(valueNum) : null;
+    }
+
+    if (hasField(body, "actualRevenue")) {
+      const actualRevenue = readOptionalNumberField(body, "actualRevenue", { min: 0 });
+      updates.actualRevenue =
+        actualRevenue !== undefined && actualRevenue !== null
+          ? String(actualRevenue)
+          : null;
     }
 
     const currencyRaw = readStringField(body, "currency", { maxLength: 3 });

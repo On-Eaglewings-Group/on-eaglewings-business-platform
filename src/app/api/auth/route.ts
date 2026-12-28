@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { connection } from "next/server";
 import { auth, getAuthConfigError } from "@/lib/auth";
+import { logAuthError } from "@/lib/auth/log-auth-error";
 
 export async function GET(request: Request) {
   await connection();
@@ -34,9 +35,10 @@ export async function GET(request: Request) {
       },
       activeOrganizationId: session.session.activeOrganizationId ?? null,
     }, { headers: { "Cache-Control": "no-store" } });
-  } catch {
+  } catch (error) {
+    logAuthError("auth.session_lookup_failed", error, { path: "/api/auth" }, request.headers);
     return NextResponse.json(
-      { error: "Unable to verify session." },
+      { error: "Unable to verify session.", code: "AUTH_SESSION_LOOKUP_FAILED" },
       { status: 500, headers: { "Cache-Control": "no-store" } }
     );
   }

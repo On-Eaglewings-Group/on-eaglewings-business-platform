@@ -7,6 +7,7 @@ import {
   date,
   foreignKey,
   index,
+  integer,
   jsonb,
   numeric,
   pgTable,
@@ -290,6 +291,7 @@ export const opportunities = pgTable(
     }),
     title: varchar("title", { length: 200 }).notNull(),
     value: numeric("value"),
+    actualRevenue: numeric("actual_revenue", { precision: 14, scale: 2 }),
     currency: char("currency", { length: 3 }),
     stage: varchar("stage", { length: 50 }).notNull().default("Prospecting"),
     probability: numeric("probability", { precision: 5, scale: 2 }).default("0"),
@@ -304,6 +306,7 @@ export const opportunities = pgTable(
   (table) => [
     check("opportunities_title_not_blank", sql`length(TRIM(BOTH FROM ${table.title})) > 0`),
     check("opportunities_value_check", sql`${table.value} IS NULL OR ${table.value} >= 0::numeric`),
+    check("opportunities_actual_revenue_check", sql`${table.actualRevenue} IS NULL OR ${table.actualRevenue} >= 0::numeric`),
     check("opportunities_currency_check", sql`${table.currency} IS NULL OR ${table.currency} ~ '^[A-Z]{3}$'`),
     check("opportunities_stage_check", sql`${table.stage}::text = ANY (ARRAY['Prospecting', 'Qualification', 'Proposal', 'Negotiation', 'Closed Won', 'Closed Lost']::text[])`),
     check("opportunities_organization_id_required_check", sql`${table.organizationId} IS NOT NULL`),
@@ -331,9 +334,8 @@ export const clientProjects = pgTable(
     organizationId: text("organization_id").references(() => organizations.id, {
       onDelete: "restrict",
     }),
-    clientAccountId: uuid("client_account_id")
-      .notNull()
-      .references(() => crmAccounts.id, { onDelete: "restrict" }),
+    projectType: varchar("project_type", { length: 20 }).notNull().default("client"),
+    clientAccountId: uuid("client_account_id").references(() => crmAccounts.id, { onDelete: "restrict" }),
     responsibleDivisionId: uuid("responsible_division_id").references(() => divisions.id, {
       onDelete: "set null",
     }),
@@ -342,10 +344,13 @@ export const clientProjects = pgTable(
     description: text("description"),
     serviceCategory: varchar("service_category", { length: 100 }),
     status: varchar("status", { length: 20 }).default("planning").notNull(),
+    priority: varchar("priority", { length: 20 }).default("Normal").notNull(),
+    progress: integer("progress").default(0).notNull(),
     startDate: date("start_date", { mode: "date" }),
     targetEndDate: date("target_end_date", { mode: "date" }),
     completedAt: timestamp("completed_at", { withTimezone: true }),
     contractValue: numeric("contract_value", { precision: 14, scale: 2 }),
+    actualExpense: numeric("actual_expense", { precision: 14, scale: 2 }),
     currency: char("currency", { length: 3 }),
     createdBy: uuid("created_by").references(() => appUsers.id, { onDelete: "set null" }),
     createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
@@ -355,6 +360,26 @@ export const clientProjects = pgTable(
     check(
       "client_projects_organization_id_required_check",
       sql`${table.organizationId} IS NOT NULL`,
+    ),
+    check(
+      "client_projects_project_type_check",
+      sql`${table.projectType} IN ('client', 'internal')`,
+    ),
+    check(
+      "client_projects_project_type_account_check",
+      sql`(${table.projectType} = 'client' AND ${table.clientAccountId} IS NOT NULL) OR (${table.projectType} = 'internal' AND ${table.clientAccountId} IS NULL AND ${table.responsibleDivisionId} IS NOT NULL)`,
+    ),
+    check(
+      "client_projects_priority_check",
+      sql`${table.priority} IN ('Urgent', 'High', 'Normal', 'Low')`,
+    ),
+    check(
+      "client_projects_progress_check",
+      sql`${table.progress} BETWEEN 0 AND 100`,
+    ),
+    check(
+      "client_projects_actual_expense_check",
+      sql`${table.actualExpense} IS NULL OR ${table.actualExpense} >= 0::numeric`,
     ),
     check(
       "client_projects_currency_check",
@@ -389,6 +414,7 @@ export const clientProjects = pgTable(
     index("client_projects_client_idx").on(table.clientAccountId),
     index("client_projects_division_idx").on(table.responsibleDivisionId),
     index("client_projects_status_idx").on(table.status),
+    index("client_projects_project_type_idx").on(table.projectType),
     index().on(table.organizationId),
   ],
 );

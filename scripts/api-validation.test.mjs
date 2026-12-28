@@ -10,6 +10,32 @@ import {
   readStringField,
   validateOptionalHttpUrl,
 } from "../src/lib/api/validation.ts";
+import {
+  validateProjectClassification,
+  validateProjectProgress,
+} from "../src/lib/api/validation.ts";
+
+test("project classification enforces client accounts and internal divisions", () => {
+  assert.doesNotThrow(() => validateProjectClassification("client", "account-id", null));
+  assert.doesNotThrow(() => validateProjectClassification("internal", null, "division-id"));
+  assert.throws(() => validateProjectClassification("client", null, null), ApiInputError);
+  assert.throws(() => validateProjectClassification("internal", "account-id", "division-id"), ApiInputError);
+  assert.throws(() => validateProjectClassification("internal", null, null), ApiInputError);
+});
+
+test("an internal project cannot lose its responsible division", () => {
+  assert.throws(() => validateProjectClassification("internal", null, null), /must belong to an OEG division/);
+  assert.doesNotThrow(() => validateProjectClassification("internal", null, "replacement-division-id"));
+});
+
+test("project progress defaults safely and accepts only whole percentages from zero to one hundred", () => {
+  assert.equal(validateProjectProgress(undefined), 0);
+  assert.equal(validateProjectProgress(0), 0);
+  assert.equal(validateProjectProgress(100), 100);
+  for (const value of [-1, 101, 1.5]) {
+    assert.throws(() => validateProjectProgress(value), ApiInputError);
+  }
+});
 
 test("parseUuid accepts valid UUIDs and rejects malformed strings", () => {
   const valid = "123e4567-e89b-12d3-a456-426614174000";

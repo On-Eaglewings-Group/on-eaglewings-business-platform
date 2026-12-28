@@ -7,28 +7,30 @@
 -- it. It is the reviewed equivalent of `runtime-app-role.provisioning.sql`.
 --
 -- WHY IT EXISTS
---   Committed journal migrations 0001-0004 CREATE/ALTER a `public` business
+--   Committed journal migrations 0001-0005 CREATE/ALTER a `public` business
 --   schema (app_users, divisions, roles, permissions, crm_accounts, crm_contacts,
 --   crm_notes, crm_account_relationships, opportunities, client_projects,
 --   audit_logs, role_permissions, follow_ups, user_roles) that no committed
 --   migration ever CREATEs. A brand-new database therefore cannot be rebuilt
 --   from the repository alone. This file supplies the missing DDL in one
---   idempotent file that reproduces the exact CURRENT end state (post-0004) of
---   the approved staging database.
+--   idempotent file matching the current application schema, including the
+--   effects represented by migrations 0000-0006.
 --
 -- HOW IT IS USED (see docs/production/database-migrations.md)
 --   Fresh install / disaster recovery ONLY:
 --     1. Create an empty PostgreSQL database.
 --     2. Apply this file once (as a privileged administrator role).
---     3. Stamp drizzle.__drizzle_migrations with the 0000-0004 rows so the
---        ledger matches _journal.json; future migrations then apply normally.
+--     3. Do not stamp numbered migration rows. This consolidated artifact is
+--        not evidence that numbered migration SQL was executed. A separately
+--        reviewed clean-baseline ledger adoption procedure is required before
+--        any future staged migration.
 --   It is NEVER applied to the existing staging database and is not part of the
 --   normal migration chain.
 --
 -- FIDELITY
---   Mirrors src/db/schema.ts, src/db/auth-schema.ts and the effects of
---   0000-0004, and was reconciled against a read-only inspection of the live
---   staging schema (scripts/inspect-schema.mjs).
+--   Mirrors src/db/schema.ts and src/db/auth-schema.ts and the terminal
+--   application schema represented by 0000-0006. It creates no application
+--   data, runtime role, grants, or Drizzle migration ledger.
 --
 -- SAFETY
 --   Every statement is idempotent (IF NOT EXISTS / guarded DO blocks /
@@ -204,7 +206,7 @@ CREATE TABLE IF NOT EXISTS "public"."roles" (
   "id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
   "role_key" varchar(40) NOT NULL,
   "name" varchar(80) NOT NULL,
-  "description" varchar(255),
+  "description" text,
   "is_system_role" boolean DEFAULT true NOT NULL,
   "created_at" timestamp with time zone DEFAULT now() NOT NULL,
   CONSTRAINT "roles_role_key_key" UNIQUE ("role_key")
@@ -311,6 +313,7 @@ CREATE TABLE IF NOT EXISTS "public"."opportunities" (
   "division_id" uuid,
   "title" varchar(200) NOT NULL,
   "value" numeric,
+  "actual_revenue" numeric(14, 2),
   "currency" char(3),
   "stage" varchar(50) DEFAULT 'Prospecting' NOT NULL,
   "probability" numeric(5, 2) DEFAULT '0',
@@ -323,14 +326,15 @@ CREATE TABLE IF NOT EXISTS "public"."opportunities" (
   "updated_at" timestamp with time zone DEFAULT now() NOT NULL,
   CONSTRAINT "opportunities_title_not_blank" CHECK (length(TRIM(BOTH FROM "title")) > 0),
   CONSTRAINT "opportunities_value_check" CHECK ("value" IS NULL OR "value" >= 0::numeric),
+  CONSTRAINT "opportunities_actual_revenue_check" CHECK ("actual_revenue" IS NULL OR "actual_revenue" >= 0::numeric),
   CONSTRAINT "opportunities_currency_check" CHECK ("currency" IS NULL OR "currency" ~ '^[A-Z]{3}$'),
   CONSTRAINT "opportunities_stage_check" CHECK ("stage"::text = ANY (ARRAY['Prospecting', 'Qualification', 'Proposal', 'Negotiation', 'Closed Won', 'Closed Lost']::text[])),
   CONSTRAINT "opportunities_organization_id_required_check" CHECK ("organization_id" IS NOT NULL),
   CONSTRAINT "opportunities_organization_id_organizations_id_fk" FOREIGN KEY ("organization_id") REFERENCES "auth"."organizations"("id") ON DELETE RESTRICT,
   CONSTRAINT "opportunities_account_id_crm_accounts_id_fk" FOREIGN KEY ("account_id") REFERENCES "public"."crm_accounts"("id") ON DELETE SET NULL,
-  CONSTRAINT "opportunities_account_organization_fk" FOREIGN KEY ("account_id", "organization_id") REFERENCES "public"."crm_accounts"("id", "organization_id"),
+  CONSTRAINT "opportunities_account_organization_fk" FOREIGN KEY ("account_id", "organization_id") REFERENCES "public"."crm_accounts"("id", "organization_id") ON DELETE SET NULL ("account_id"),
   CONSTRAINT "opportunities_division_id_divisions_id_fk" FOREIGN KEY ("division_id") REFERENCES "public"."divisions"("id") ON DELETE SET NULL,
-  CONSTRAINT "opportunities_division_organization_fk" FOREIGN KEY ("division_id", "organization_id") REFERENCES "public"."divisions"("id", "organization_id"),
+  CONSTRAINT "opportunities_division_organization_fk" FOREIGN KEY ("division_id", "organization_id") REFERENCES "public"."divisions"("id", "organization_id") ON DELETE SET NULL ("division_id"),
   CONSTRAINT "opportunities_owner_id_app_users_id_fk" FOREIGN KEY ("owner_id") REFERENCES "public"."app_users"("id") ON DELETE SET NULL,
   CONSTRAINT "opportunities_id_organization_id_unique" UNIQUE ("id", "organization_id")
 );
@@ -340,37 +344,47 @@ CREATE INDEX IF NOT EXISTS "opportunities_division_id_index" ON "public"."opport
 
 CREATE TABLE IF NOT EXISTS "public"."client_projects" (
   "id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
-  "client_account_id" uuid NOT NULL,
+  "project_type" varchar(20) DEFAULT 'client' NOT NULL,
+  "client_account_id" uuid,
   "responsible_division_id" uuid,
   "project_name" varchar(200) NOT NULL,
   "client_brand_name" varchar(200),
   "description" text,
   "service_category" varchar(100),
   "status" varchar(20) DEFAULT 'planning' NOT NULL,
+  "priority" varchar(20) DEFAULT 'Normal' NOT NULL,
+  "progress" integer DEFAULT 0 NOT NULL,
   "start_date" date,
   "target_end_date" date,
   "completed_at" timestamp with time zone,
-  "contract_value" numeric,
+  "contract_value" numeric(14, 2),
+  "actual_expense" numeric(14, 2),
   "currency" char(3),
   "created_by" uuid,
   "created_at" timestamp with time zone DEFAULT now() NOT NULL,
   "updated_at" timestamp with time zone DEFAULT now() NOT NULL,
   "organization_id" text,
   CONSTRAINT "client_projects_currency_check" CHECK ("currency" IS NULL OR "currency" ~ '^[A-Z]{3}$'),
+  CONSTRAINT "client_projects_actual_expense_check" CHECK ("actual_expense" IS NULL OR "actual_expense" >= 0::numeric),
   CONSTRAINT "client_projects_dates_check" CHECK ("target_end_date" IS NULL OR "start_date" IS NULL OR "target_end_date" >= "start_date"),
   CONSTRAINT "client_projects_name_not_blank" CHECK (length(TRIM(BOTH FROM "project_name")) > 0),
+  CONSTRAINT "client_projects_project_type_check" CHECK ("project_type" IN ('client', 'internal')),
+  CONSTRAINT "client_projects_project_type_account_check" CHECK (("project_type" = 'client' AND "client_account_id" IS NOT NULL) OR ("project_type" = 'internal' AND "client_account_id" IS NULL AND "responsible_division_id" IS NOT NULL)),
+  CONSTRAINT "client_projects_priority_check" CHECK ("priority" IN ('Urgent', 'High', 'Normal', 'Low')),
+  CONSTRAINT "client_projects_progress_check" CHECK ("progress" BETWEEN 0 AND 100),
   CONSTRAINT "client_projects_status_check" CHECK ("status"::text = ANY (ARRAY['planning', 'active', 'on_hold', 'completed', 'cancelled']::text[])),
   CONSTRAINT "client_projects_value_check" CHECK ("contract_value" IS NULL OR "contract_value" >= 0::numeric),
   CONSTRAINT "client_projects_client_account_id_crm_accounts_id_fk" FOREIGN KEY ("client_account_id") REFERENCES "public"."crm_accounts"("id") ON DELETE RESTRICT,
   CONSTRAINT "client_projects_account_organization_fk" FOREIGN KEY ("client_account_id", "organization_id") REFERENCES "public"."crm_accounts"("id", "organization_id") ON DELETE RESTRICT,
   CONSTRAINT "client_projects_responsible_division_id_divisions_id_fk" FOREIGN KEY ("responsible_division_id") REFERENCES "public"."divisions"("id") ON DELETE SET NULL,
-  CONSTRAINT "client_projects_division_organization_fk" FOREIGN KEY ("responsible_division_id", "organization_id") REFERENCES "public"."divisions"("id", "organization_id"),
+  CONSTRAINT "client_projects_division_organization_fk" FOREIGN KEY ("responsible_division_id", "organization_id") REFERENCES "public"."divisions"("id", "organization_id") ON DELETE SET NULL ("responsible_division_id"),
   CONSTRAINT "client_projects_created_by_app_users_id_fk" FOREIGN KEY ("created_by") REFERENCES "public"."app_users"("id") ON DELETE SET NULL,
   CONSTRAINT "client_projects_organization_id_organizations_id_fk" FOREIGN KEY ("organization_id") REFERENCES "auth"."organizations"("id") ON DELETE RESTRICT
 );
 CREATE INDEX IF NOT EXISTS "client_projects_client_idx" ON "public"."client_projects" USING btree ("client_account_id");
 CREATE INDEX IF NOT EXISTS "client_projects_division_idx" ON "public"."client_projects" USING btree ("responsible_division_id");
 CREATE INDEX IF NOT EXISTS "client_projects_status_idx" ON "public"."client_projects" USING btree ("status");
+CREATE INDEX IF NOT EXISTS "client_projects_project_type_idx" ON "public"."client_projects" USING btree ("project_type");
 CREATE INDEX IF NOT EXISTS "client_projects_organization_id_index" ON "public"."client_projects" USING btree ("organization_id");
 
 CREATE TABLE IF NOT EXISTS "public"."audit_logs" (
@@ -418,7 +432,7 @@ CREATE TABLE IF NOT EXISTS "public"."follow_ups" (
   CONSTRAINT "follow_ups_subject_not_blank" CHECK (length(TRIM(BOTH FROM "subject")) > 0),
   CONSTRAINT "follow_ups_organization_id_organizations_id_fk" FOREIGN KEY ("organization_id") REFERENCES "auth"."organizations"("id") ON DELETE RESTRICT,
   CONSTRAINT "follow_ups_account_id_crm_accounts_id_fk" FOREIGN KEY ("account_id") REFERENCES "public"."crm_accounts"("id") ON DELETE SET NULL,
-  CONSTRAINT "follow_ups_account_organization_fk" FOREIGN KEY ("account_id", "organization_id") REFERENCES "public"."crm_accounts"("id", "organization_id"),
+  CONSTRAINT "follow_ups_account_organization_fk" FOREIGN KEY ("account_id", "organization_id") REFERENCES "public"."crm_accounts"("id", "organization_id") ON DELETE SET NULL ("account_id"),
   CONSTRAINT "follow_ups_id_organization_id_unique" UNIQUE ("id", "organization_id")
 );
 CREATE INDEX IF NOT EXISTS "follow_ups_organization_id_index" ON "public"."follow_ups" USING btree ("organization_id");

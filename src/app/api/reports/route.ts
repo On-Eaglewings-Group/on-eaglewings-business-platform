@@ -2,6 +2,7 @@ import { and, eq, gte, lte } from "drizzle-orm";
 import { connection } from "next/server";
 import { businessSchema, withTenantDatabase } from "@/db/database";
 import { requireActiveOrganization } from "@/lib/auth/organization-access";
+import { aggregateCurrencyTotals } from "@/lib/finance/currency-totals";
 import {
   ApiInputError,
   NO_STORE_HEADERS,
@@ -100,6 +101,8 @@ export async function GET(request: Request) {
           .select({
             stage: opportunities.stage,
             value: opportunities.value,
+            actualRevenue: opportunities.actualRevenue,
+            currency: opportunities.currency,
             createdAt: opportunities.createdAt,
           })
           .from(opportunities)
@@ -107,6 +110,8 @@ export async function GET(request: Request) {
         database
           .select({
             status: clientProjects.status,
+            actualExpense: clientProjects.actualExpense,
+            currency: clientProjects.currency,
             createdAt: clientProjects.createdAt,
             completedAt: clientProjects.completedAt,
           })
@@ -127,7 +132,7 @@ export async function GET(request: Request) {
         month: string;
         label: string;
         newAccounts: number;
-        pipelineValue: number;
+        pipelineValueByCurrency: Record<string, number>;
         projectsCreated: number;
         completedProjects: number;
       }
@@ -137,7 +142,7 @@ export async function GET(request: Request) {
         month,
         label: formatMonthLabel(month),
         newAccounts: 0,
-        pipelineValue: 0,
+        pipelineValueByCurrency: {},
         projectsCreated: 0,
         completedProjects: 0,
       });
@@ -148,25 +153,29 @@ export async function GET(request: Request) {
       if (bucket) bucket.newAccounts += 1;
     }
 
-    const stageStats = new Map<string, { count: number; value: number }>();
+    const stageStats = new Map<string, { count: number; valueByCurrency: Record<string, number> }>();
     for (const stage of PIPELINE_STAGES) {
-      stageStats.set(stage, { count: 0, value: 0 });
+      stageStats.set(stage, { count: 0, valueByCurrency: {} });
     }
 
-    let openPipelineValue = 0;
+    const openPipelineValueByCurrency: Record<string, number> = {};
     for (const row of opportunityRows) {
       const val = Number(row.value ?? 0);
-      const stageEntry = stageStats.get(row.stage) ?? { count: 0, value: 0 };
+      const currency = row.currency || "GBP";
+      const stageEntry = stageStats.get(row.stage) ?? { count: 0, valueByCurrency: {} };
       stageEntry.count += 1;
-      stageEntry.value += val;
+      stageEntry.valueByCurrency[currency] = (stageEntry.valueByCurrency[currency] ?? 0) + val;
       stageStats.set(row.stage, stageEntry);
 
       if (row.stage !== "Closed Won" && row.stage !== "Closed Lost") {
-        openPipelineValue += val;
+        openPipelineValueByCurrency[currency] = (openPipelineValueByCurrency[currency] ?? 0) + val;
       }
       if (row.createdAt >= rangeStart && row.createdAt <= rangeEnd) {
         const bucket = buckets.get(getMonthKey(row.createdAt));
-        if (bucket) bucket.pipelineValue += val;
+        if (bucket) {
+          bucket.pipelineValueByCurrency[currency] =
+            (bucket.pipelineValueByCurrency[currency] ?? 0) + val;
+        }
       }
     }
 
@@ -188,6 +197,12 @@ export async function GET(request: Request) {
     const completedFollowUps = followUpRows.filter(
       (f) => f.status === "Completed",
     ).length;
+    const actualRevenueByCurrency = aggregateCurrencyTotals(
+      opportunityRows.map((row) => ({ amount: row.actualRevenue, currency: row.currency })),
+    );
+    const actualExpensesByCurrency = aggregateCurrencyTotals(
+      projectRows.map((row) => ({ amount: row.actualExpense, currency: row.currency })),
+    );
 
     return Response.json(
       {
@@ -197,11 +212,13 @@ export async function GET(request: Request) {
         pipelineStages: PIPELINE_STAGES.map((stage) => ({
           name: stage,
           count: stageStats.get(stage)?.count ?? 0,
-          value: stageStats.get(stage)?.value ?? 0,
+          valueByCurrency: stageStats.get(stage)?.valueByCurrency ?? {},
         })),
         summary: {
           totalNewAccounts: accountRows.length,
-          openPipelineValue,
+          openPipelineValueByCurrency,
+          actualRevenueByCurrency,
+          actualExpensesByCurrency,
           totalProjects: projectRows.length,
           completedFollowUps,
         },

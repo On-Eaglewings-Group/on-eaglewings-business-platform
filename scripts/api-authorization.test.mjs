@@ -16,8 +16,8 @@ const AUTH_BYPASS = new Set([
 ]);
 const PUBLIC_ROUTES = new Set([
   path.join(apiRoot, "public", "enquiries", "route.ts"),
+  path.join(apiRoot, "auth", "config", "route.ts"),
 ]);
-
 async function collectRouteFiles(dir) {
   const entries = await readdir(dir, { withFileTypes: true });
   const files = [];
@@ -63,12 +63,12 @@ test("every protected API route enforces a server-side identity check", async ()
 
 test("the public enquiry route is explicitly anonymous and keeps its controls", async () => {
   assert.equal(
-    applicationRoutes.filter((file) => PUBLIC_ROUTES.has(file)).length,
+    applicationRoutes.filter((file) => file === path.join(apiRoot, "public", "enquiries", "route.ts")).length,
     1,
-    "the public enquiry route must be the only anonymous application route",
+    "the public enquiry route must remain present",
   );
 
-  const file = [...PUBLIC_ROUTES][0];
+  const file = path.join(apiRoot, "public", "enquiries", "route.ts");
   const source = await readFile(file, "utf8");
 
   assert.match(source, /export async function POST/);
@@ -78,6 +78,15 @@ test("the public enquiry route is explicitly anonymous and keeps its controls", 
   assert.match(source, /consumePublicEnquiryRateLimit\(/);
   assert.match(source, /resolvePublicEnquiryOrganizationId\(/);
   assert.match(source, /pg_advisory_xact_lock/);
+});
+
+test("public auth configuration reports only Google OAuth readiness fields", async () => {
+  const file = path.join(apiRoot, "auth", "config", "route.ts");
+  assert.ok(applicationRoutes.includes(file));
+  const source = await readFile(file, "utf8");
+  assert.match(source, /googleOAuthConfigured/);
+  assert.match(source, /missingVariables/);
+  assert.doesNotMatch(source, /clientSecret|clientId|process\.env\.GOOGLE_/);
 });
 
 test("every mutating API handler enforces a same-origin check", async () => {

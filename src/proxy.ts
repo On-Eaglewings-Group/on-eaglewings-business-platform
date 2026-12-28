@@ -1,4 +1,5 @@
 import { auth } from "@/lib/auth";
+import { logAuthError } from "@/lib/auth/log-auth-error";
 import { NextResponse, type NextRequest } from "next/server";
 
 export async function proxy(request: NextRequest) {
@@ -18,7 +19,10 @@ export async function proxy(request: NextRequest) {
     }
 
     return NextResponse.next();
-  } catch {
+  } catch (error) {
+    logAuthError("auth.proxy_session_failed", error, {
+      path: request.nextUrl.pathname,
+    }, request.headers);
     return new Response("Authentication is temporarily unavailable.", {
       status: 503,
     });

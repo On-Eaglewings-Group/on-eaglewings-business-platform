@@ -2,6 +2,7 @@
 
 import { useCallback, useState } from "react";
 import { authClient } from "@/lib/auth-client";
+import { OEG_OWNER } from "@/lib/auth/google-owner-policy";
 
 interface AuthStateUser {
   id: string;
@@ -18,20 +19,18 @@ export function useOegAuth() {
   const { data: sessionData, isPending, error: sessionError } = authClient.useSession();
   const [actionError, setActionError] = useState<Error | null>(null);
 
-  const signIn = useCallback(
-    async (options?: { email: string; password: string }) => {
-      if (!options?.email || !options?.password) return;
+  const signIn = useCallback(async () => {
       setActionError(null);
-      const { error } = await authClient.signIn.email({
-        email: options.email,
-        password: options.password,
+      const { error } = await authClient.signIn.social({
+        provider: "google",
+        loginHint: OEG_OWNER.email,
+        callbackURL: "/auth/oauth-complete",
+        errorCallbackURL: "/auth/signin?error=google_oauth_failed",
       });
       if (error) {
         setActionError(new Error(error.message || "Sign in failed"));
       }
-    },
-    []
-  );
+    }, []);
 
   const signOut = useCallback(async () => {
     setActionError(null);

@@ -11,7 +11,7 @@ type MonthlyRow = {
   month: string;
   label: string;
   newAccounts: number;
-  pipelineValue: number;
+  pipelineValueByCurrency: Record<string, number>;
   projectsCreated: number;
   completedProjects: number;
 };
@@ -19,7 +19,7 @@ type MonthlyRow = {
 type StageRow = {
   name: string;
   count: number;
-  value: number;
+  valueByCurrency: Record<string, number>;
 };
 
 type ReportData = {
@@ -29,26 +29,29 @@ type ReportData = {
   pipelineStages: StageRow[];
   summary: {
     totalNewAccounts: number;
-    openPipelineValue: number;
+    openPipelineValueByCurrency: Record<string, number>;
+    actualRevenueByCurrency: Record<string, number>;
+    actualExpensesByCurrency: Record<string, number>;
     totalProjects: number;
     completedFollowUps: number;
   };
 };
 
-const STAGE_COLORS: Record<string, string> = {
-  Prospecting: "bg-sky-400",
-  Qualification: "bg-cyan-400",
-  Proposal: "bg-amber-400",
-  Negotiation: "bg-purple-400",
-  "Closed Won": "bg-emerald-400",
-  "Closed Lost": "bg-red-400",
-};
-
-const currency = new Intl.NumberFormat("en-GB", {
-  style: "currency",
-  currency: "GBP",
-  maximumFractionDigits: 0,
-});
+function formatCurrencyTotals(totals: Record<string, number>) {
+  const values = Object.entries(totals).filter(([, amount]) => amount !== 0);
+  if (values.length === 0) return "—";
+  return values.map(([code, amount]) => {
+    try {
+      return new Intl.NumberFormat("en-GB", {
+        style: "currency",
+        currency: code,
+        maximumFractionDigits: 0,
+      }).format(amount);
+    } catch {
+      return `${code} ${amount.toLocaleString("en-GB", { maximumFractionDigits: 0 })}`;
+    }
+  }).join(" · ");
+}
 
 export default function ReportsPage() {
   const [fromMonth, setFromMonth] = useState("");
@@ -105,12 +108,17 @@ export default function ReportsPage() {
       setFeedback("Select a valid date range before exporting.");
       return;
     }
+    const currencies = Array.from(new Set(report.monthly.flatMap((row) => Object.keys(row.pipelineValueByCurrency)))).sort();
+    const header = ["Month", "New Accounts", ...currencies.map((code) => `Pipeline Value ${code}`), "Projects Created", "Completed Projects"];
     const csv = [
-      "Month,New Accounts,Pipeline Value GBP,Projects Created,Completed Projects",
-      ...report.monthly.map(
-        (row) =>
-          `${row.month},${row.newAccounts},${row.pipelineValue},${row.projectsCreated},${row.completedProjects}`,
-      ),
+      header.join(","),
+      ...report.monthly.map((row) => [
+        row.month,
+        row.newAccounts,
+        ...currencies.map((code) => row.pipelineValueByCurrency[code] ?? 0),
+        row.projectsCreated,
+        row.completedProjects,
+      ].join(",")),
     ].join("\r\n");
     const url = URL.createObjectURL(
       new Blob([csv], { type: "text/csv;charset=utf-8" }),
@@ -125,9 +133,6 @@ export default function ReportsPage() {
 
   const monthly = report?.monthly ?? [];
   const stages = report?.pipelineStages ?? [];
-  const maxPipeline = Math.max(1, ...monthly.map((row) => row.pipelineValue));
-  const maxStageValue = Math.max(1, ...stages.map((stage) => stage.value));
-
   return (
     <ModulePage
       title="Reports"
@@ -189,7 +194,7 @@ export default function ReportsPage() {
         </Card>
       ) : report && monthly.length > 0 ? (
         <>
-          <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+          <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-6">
             <Card className="p-5">
               <p className="text-sm text-text-secondary">New accounts in range</p>
               <p className="mt-2 text-2xl font-semibold text-text-primary">
@@ -199,7 +204,19 @@ export default function ReportsPage() {
             <Card className="p-5">
               <p className="text-sm text-text-secondary">Open pipeline value</p>
               <p className="mt-2 text-2xl font-semibold text-champagne-gold">
-                {currency.format(report.summary.openPipelineValue)}
+                {formatCurrencyTotals(report.summary.openPipelineValueByCurrency)}
+              </p>
+            </Card>
+            <Card className="p-5">
+              <p className="text-sm text-text-secondary">Income recorded</p>
+              <p className="mt-2 text-xl font-semibold text-emerald-300">
+                {formatCurrencyTotals(report.summary.actualRevenueByCurrency)}
+              </p>
+            </Card>
+            <Card className="p-5">
+              <p className="text-sm text-text-secondary">Project expenses recorded</p>
+              <p className="mt-2 text-xl font-semibold text-amber-200">
+                {formatCurrencyTotals(report.summary.actualExpensesByCurrency)}
               </p>
             </Card>
             <Card className="p-5">
@@ -223,26 +240,20 @@ export default function ReportsPage() {
                   <h2 className="font-semibold text-text-primary">
                     Pipeline created by month
                   </h2>
-                  <p className="mt-1 text-xs text-text-muted">GBP value</p>
+                  <p className="mt-1 text-xs text-text-muted">Totals remain grouped by currency</p>
                 </div>
                 <Badge variant="info">Live data</Badge>
               </div>
-              <div className="flex h-56 items-end gap-3 border-b border-soft-grey pb-2">
+              <div className="space-y-3">
                 {monthly.map((row) => (
                   <div
                     key={row.month}
-                    className="flex h-full min-w-0 flex-1 flex-col items-center justify-end gap-2"
+                    className="flex items-center justify-between gap-4 border-b border-soft-grey pb-2"
                   >
-                    <span className="text-[10px] text-text-secondary">
-                      {currency.format(row.pipelineValue)}
-                    </span>
-                    <div
-                      className="w-full max-w-12 rounded-t-md bg-champagne-gold/80 transition-all"
-                      style={{
-                        height: `${row.pipelineValue ? Math.max(8, (row.pipelineValue / maxPipeline) * 100) : 2}%`,
-                      }}
-                    />
                     <span className="text-xs text-text-muted">{row.label}</span>
+                    <span className="text-right text-sm text-text-secondary">
+                      {formatCurrencyTotals(row.pipelineValueByCurrency)}
+                    </span>
                   </div>
                 ))}
               </div>
@@ -315,16 +326,8 @@ export default function ReportsPage() {
                     {stage.count} deals
                   </p>
                   <p className="mt-1 text-xs text-text-muted">
-                    {currency.format(stage.value)}
+                    {formatCurrencyTotals(stage.valueByCurrency)}
                   </p>
-                  <div className="mt-3 h-1.5 rounded-full bg-soft-grey">
-                    <div
-                      className={`h-full rounded-full ${STAGE_COLORS[stage.name] ?? "bg-champagne-gold"}`}
-                      style={{
-                        width: `${stage.value ? Math.max(4, (stage.value / maxStageValue) * 100) : 0}%`,
-                      }}
-                    />
-                  </div>
                 </div>
               ))}
             </div>

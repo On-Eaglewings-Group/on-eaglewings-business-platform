@@ -22,6 +22,33 @@ export class ApiConflictError extends Error {
   }
 }
 
+export type ProjectType = "client" | "internal";
+
+/** Keep internal work attached to an OEG division and separate from CRM clients. */
+export function validateProjectClassification(
+  projectType: ProjectType,
+  clientAccountId: string | null,
+  responsibleDivisionId: string | null,
+): void {
+  if (projectType === "client" && !clientAccountId) {
+    throw new ApiInputError("A client project requires a CRM account.");
+  }
+  if (projectType === "internal" && clientAccountId) {
+    throw new ApiInputError("An internal project cannot be linked to a client account.");
+  }
+  if (projectType === "internal" && !responsibleDivisionId) {
+    throw new ApiInputError("An internal project must belong to an OEG division.");
+  }
+}
+
+export function validateProjectProgress(progress: number | null | undefined): number {
+  if (progress === null || progress === undefined) return 0;
+  if (!Number.isInteger(progress) || progress < 0 || progress > 100) {
+    throw new ApiInputError("progress must be a whole number from 0 to 100.");
+  }
+  return progress;
+}
+
 export function isUuid(value: string): boolean {
   return UUID_PATTERN.test(value);
 }

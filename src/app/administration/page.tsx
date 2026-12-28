@@ -14,6 +14,7 @@ import {
   SelectField,
 } from "@/components/modules/demo-ui";
 import { formatDate } from "@/lib/utils";
+import { createInvitationSignInPath } from "@/lib/auth/invitation-link";
 
 type MemberRole = "owner" | "admin" | "member";
 
@@ -55,6 +56,12 @@ type AdminData = {
   auditLogs: AuditEntry[];
 };
 
+type InvitationShare = {
+  email: string;
+  invitationId: string;
+  href: string;
+};
+
 export default function AdministrationPage() {
   const [data, setData] = useState<AdminData | null>(null);
   const [query, setQuery] = useState("");
@@ -62,6 +69,7 @@ export default function AdministrationPage() {
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [feedback, setFeedback] = useState("");
+  const [invitationShare, setInvitationShare] = useState<InvitationShare | null>(null);
   const [showInvite, setShowInvite] = useState(false);
   const [inviteDraft, setInviteDraft] = useState({
     email: "",
@@ -163,7 +171,20 @@ export default function AdministrationPage() {
         } | null;
         throw new Error(body?.error || "Unable to create invitation.");
       }
-      setFeedback(`Invitation recorded for ${inviteDraft.email}.`);
+      const payload = (await res.json()) as {
+        invitation?: { id?: unknown };
+      };
+      if (typeof payload.invitation?.id !== "string") {
+        throw new Error("The invitation was created, but its sign-in link is unavailable.");
+      }
+      const invitationId = payload.invitation.id;
+      const signInPath = createInvitationSignInPath(invitationId);
+      setInvitationShare({
+        email: inviteDraft.email,
+        invitationId,
+        href: new URL(signInPath, window.location.origin).toString(),
+      });
+      setFeedback("");
       setInviteDraft({ email: "", role: "member" });
       setShowInvite(false);
       await loadAdmin();
@@ -171,6 +192,16 @@ export default function AdministrationPage() {
       setError(err instanceof Error ? err.message : "Unable to create invitation.");
     } finally {
       setIsSubmitting(false);
+    }
+  }
+
+  async function copyInvitationLink() {
+    if (!invitationShare) return;
+    try {
+      await navigator.clipboard.writeText(invitationShare.href);
+      setFeedback("Invitation sign-in link copied. Share it only with the invited email address.");
+    } catch {
+      setFeedback("Clipboard access was unavailable. Select the invitation link to copy it manually.");
     }
   }
 
@@ -188,6 +219,9 @@ export default function AdministrationPage() {
           error?: string;
         } | null;
         throw new Error(body?.error || "Unable to cancel invitation.");
+      }
+      if (invitationShare?.invitationId === invitationId) {
+        setInvitationShare(null);
       }
       setFeedback("Invitation canceled.");
       await loadAdmin();
@@ -223,6 +257,31 @@ export default function AdministrationPage() {
       }
     >
       <Feedback message={feedback} temporary={false} />
+
+      {invitationShare && (
+        <Card role="status" className="space-y-3 border border-champagne-gold/30 p-4">
+          <div>
+            <h2 className="font-semibold text-text-primary">Invitation created for {invitationShare.email}</h2>
+            <p className="mt-1 text-sm text-text-secondary">
+              No invitation email is configured. Share this link out of band only with the invited email address, and ask them to sign in with that same email. The recipient must already have an OEG Office account; public registration remains disabled.
+            </p>
+          </div>
+          <a
+            href={invitationShare.href}
+            className="block break-all rounded border border-soft-grey bg-charcoal/30 p-3 text-xs text-champagne-gold underline"
+          >
+            {invitationShare.href}
+          </a>
+          <div className="flex flex-wrap gap-2">
+            <Button type="button" size="sm" variant="outline" onClick={() => void copyInvitationLink()}>
+              Copy sign-in link
+            </Button>
+            <Button type="button" size="sm" variant="ghost" onClick={() => setInvitationShare(null)}>
+              Dismiss
+            </Button>
+          </div>
+        </Card>
+      )}
 
       {error && (
         <div
@@ -356,15 +415,32 @@ export default function AdministrationPage() {
                         {formatDate(inv.expiresAt)}
                       </p>
                     </div>
-                    <Button
-                      type="button"
-                      size="sm"
-                      variant="outline"
-                      disabled={isSubmitting}
-                      onClick={() => void cancelInvitation(inv.id)}
-                    >
-                      Revoke
-                    </Button>
+                    <div className="flex gap-2">
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        onClick={() => setInvitationShare({
+                          email: inv.email,
+                          invitationId: inv.id,
+                          href: new URL(
+                            createInvitationSignInPath(inv.id),
+                            window.location.origin,
+                          ).toString(),
+                        })}
+                      >
+                        Share link
+                      </Button>
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        disabled={isSubmitting}
+                        onClick={() => void cancelInvitation(inv.id)}
+                      >
+                        Revoke
+                      </Button>
+                    </div>
                   </div>
                 ))}
               </div>

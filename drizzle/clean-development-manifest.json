@@ -1,0 +1,23 @@
+{
+  "format": 1,
+  "purpose": "Exact target and checksum pin for clean-development initialization. This is not execution or ledger approval.",
+  "target": {
+    "projectId": "autumn-paper-57951420",
+    "branchId": "br-billowing-hat-bhauot74",
+    "branchName": "oeg-office-clean-development-20261224",
+    "database": "oeg_office_dev",
+    "databaseId": 392924,
+    "endpointId": "ep-billowing-resonance-bheuduj6",
+    "hostname": "ep-billowing-resonance-bheuduj6.c-10.eu-central-1.aws.neon.tech",
+    "postgresMajor": 18,
+    "operatorRole": "neondb_owner",
+    "runtimeRole": "oeg_office_dev_app"
+  },
+  "baseline": {
+    "path": "drizzle/baseline/full-schema-baseline.sql",
+    "bytes": 31003,
+    "sha256": "66a8ac4fb30c35c07b5f7056b69d3704fb3feab6903ed4bde764afad0d657172",
+    "schemaState": "Current consolidated application schema represented by 0000-0006; no numbered migration execution is claimed.",
+    "createsLedger": false
+  }
+}

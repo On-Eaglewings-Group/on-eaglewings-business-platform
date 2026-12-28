@@ -47,6 +47,7 @@ const allowedKeys = new Set([
   "accountId",
   "divisionId",
   "value",
+  "actualRevenue",
   "currency",
   "stage",
   "probability",
@@ -118,6 +119,7 @@ export async function GET(request: Request) {
           divisionId: opportunityTable.divisionId,
           divisionName: divisions.name,
           value: opportunityTable.value,
+          actualRevenue: opportunityTable.actualRevenue,
           currency: opportunityTable.currency,
           stage: opportunityTable.stage,
           probability: opportunityTable.probability,
@@ -204,6 +206,7 @@ export async function POST(request: Request) {
     }
 
     const valueNum = readOptionalNumberField(body, "value", { min: 0 });
+    const actualRevenueNum = readOptionalNumberField(body, "actualRevenue", { min: 0 });
     const currencyRaw = readStringField(body, "currency", { maxLength: 3 });
     const currency = currencyRaw ? currencyRaw.toUpperCase() : "GBP";
     if (currency && !/^[A-Z]{3}$/.test(currency)) {
@@ -233,6 +236,10 @@ export async function POST(request: Request) {
         divisionId,
         title,
         value: valueNum !== undefined && valueNum !== null ? String(valueNum) : null,
+        actualRevenue:
+          actualRevenueNum !== undefined && actualRevenueNum !== null
+            ? String(actualRevenueNum)
+            : null,
         currency,
         stage,
         probability:

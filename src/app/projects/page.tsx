@@ -21,10 +21,13 @@ type ProjectStatus =
   | "on_hold"
   | "completed"
   | "cancelled";
+type ProjectType = "client" | "internal";
+type ProjectPriority = "Urgent" | "High" | "Normal" | "Low";
 
 type Project = {
   id: string;
-  clientAccountId: string;
+  projectType: ProjectType;
+  clientAccountId: string | null;
   clientAccountName: string | null;
   responsibleDivisionId: string | null;
   responsibleDivisionName: string | null;
@@ -33,38 +36,49 @@ type Project = {
   description: string | null;
   serviceCategory: string | null;
   status: ProjectStatus;
+  priority: ProjectPriority;
+  progress: number;
   startDate: string | null;
   targetEndDate: string | null;
   contractValue: string | null;
+  actualExpense: string | null;
   currency: string | null;
 };
 
 type OptionItem = { id: string; name: string };
 
 type ProjectDraft = {
+  projectType: ProjectType;
   projectName: string;
   clientAccountId: string;
   responsibleDivisionId: string;
   clientBrandName: string;
   serviceCategory: string;
   status: ProjectStatus;
+  priority: ProjectPriority;
+  progress: string;
   startDate: string;
   targetEndDate: string;
   contractValue: string;
+  actualExpense: string;
   currency: string;
   description: string;
 };
 
 const EMPTY_DRAFT: ProjectDraft = {
+  projectType: "client",
   projectName: "",
   clientAccountId: "",
   responsibleDivisionId: "",
   clientBrandName: "",
   serviceCategory: "",
   status: "planning",
+  priority: "Normal",
+  progress: "0",
   startDate: "",
   targetEndDate: "",
   contractValue: "",
+  actualExpense: "",
   currency: "GBP",
   description: "",
 };
@@ -91,6 +105,21 @@ const STATUS_VARIANT: Record<
 function toDateInput(value: string | null): string {
   if (!value) return "";
   return value.slice(0, 10);
+}
+
+function formatProjectMoney(value: string | null, currency: string | null): string {
+  if (value === null || value === "") return "Not recorded";
+  const code = currency || "GBP";
+  try {
+    return new Intl.NumberFormat("en-GB", {
+      style: "currency",
+      currency: code,
+      minimumFractionDigits: 2,
+      maximumFractionDigits: 2,
+    }).format(Number(value));
+  } catch {
+    return `${code} ${Number(value).toFixed(2)}`;
+  }
 }
 
 async function readApiError(res: Response, fallback: string) {
@@ -202,15 +231,19 @@ export default function ProjectsPage() {
     setEditingId(project.id);
     setFormError(null);
     setDraft({
+      projectType: project.projectType,
       projectName: project.projectName,
-      clientAccountId: project.clientAccountId,
+      clientAccountId: project.clientAccountId ?? "",
       responsibleDivisionId: project.responsibleDivisionId ?? "",
       clientBrandName: project.clientBrandName ?? "",
       serviceCategory: project.serviceCategory ?? "",
       status: project.status,
+      priority: project.priority,
+      progress: String(project.progress),
       startDate: toDateInput(project.startDate),
       targetEndDate: toDateInput(project.targetEndDate),
       contractValue: project.contractValue ?? "",
+      actualExpense: project.actualExpense ?? "",
       currency: project.currency ?? "GBP",
       description: project.description ?? "",
     });
@@ -224,15 +257,19 @@ export default function ProjectsPage() {
 
     try {
       const payload = {
+        projectType: draft.projectType,
         projectName: draft.projectName,
-        clientAccountId: draft.clientAccountId,
+        clientAccountId: draft.projectType === "client" ? draft.clientAccountId : null,
         responsibleDivisionId: draft.responsibleDivisionId || null,
         clientBrandName: draft.clientBrandName || null,
         serviceCategory: draft.serviceCategory || null,
         status: draft.status,
+        priority: draft.priority,
+        progress: Number(draft.progress),
         startDate: draft.startDate || null,
         targetEndDate: draft.targetEndDate || null,
         contractValue: draft.contractValue ? Number(draft.contractValue) : null,
+        actualExpense: draft.actualExpense ? Number(draft.actualExpense) : null,
         currency: (draft.currency || "GBP").toUpperCase(),
         description: draft.description || null,
       };
@@ -278,7 +315,7 @@ export default function ProjectsPage() {
     <ModulePage
       title="Projects"
       href="/projects"
-      description="Manage client projects, responsible divisions, timelines, and contract values."
+      description="Manage client delivery and internal OEG division projects, including timelines, priority, and progress."
       isDemo={false}
       action={
         <Button type="button" variant="gold" onClick={openCreate}>
@@ -359,19 +396,35 @@ export default function ProjectsPage() {
                     {project.projectName}
                   </button>
                   <p className="mt-1 truncate text-sm text-text-secondary">
-                    {project.clientAccountName ?? "Client account"}
-                    {project.clientBrandName ? ` · ${project.clientBrandName}` : ""}
+                    {project.projectType === "internal"
+                      ? "Internal OEG project"
+                      : project.clientAccountName ?? "Client account"}
+                    {project.projectType === "client" && project.clientBrandName
+                      ? ` · ${project.clientBrandName}`
+                      : ""}
                   </p>
                 </div>
-                <Badge variant={STATUS_VARIANT[project.status]}>
-                  {STATUS_LABELS[project.status]}
-                </Badge>
+                <div className="flex flex-col items-end gap-1">
+                  <Badge variant={project.projectType === "internal" ? "gold" : "info"}>
+                    {project.projectType === "internal" ? "Internal" : "Client"}
+                  </Badge>
+                  <Badge variant={STATUS_VARIANT[project.status]}>{STATUS_LABELS[project.status]}</Badge>
+                </div>
               </div>
               <div className="mt-4 flex flex-wrap items-center justify-between gap-2 text-xs text-text-muted">
                 <span>
                   Division · {project.responsibleDivisionName ?? "Unassigned"}
                 </span>
                 <span>Target · {toDateInput(project.targetEndDate) || "Not set"}</span>
+                <span>Priority · {project.priority}</span>
+              </div>
+              <div className="mt-3" aria-label={`Progress ${project.progress}%`}>
+                <div className="mb-1 flex justify-between text-xs text-text-muted">
+                  <span>Progress</span><span>{project.progress}%</span>
+                </div>
+                <div className="h-1.5 overflow-hidden rounded-full bg-soft-grey" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={project.progress}>
+                  <div className="h-full rounded-full bg-champagne-gold" style={{ width: `${project.progress}%` }} />
+                </div>
               </div>
               <div className="mt-4 flex justify-end gap-2">
                 <Button
@@ -397,17 +450,11 @@ export default function ProjectsPage() {
       ) : (
         <EmptyState
           title="No projects found"
-          description={
-            accounts.length === 0
-              ? "Create a CRM account first before adding a client project."
-              : "Add a project to start tracking delivery across your organization."
-          }
+          description="Add an internal OEG project or a client delivery project to track work across your organization."
           action={
-            accounts.length > 0 ? (
-              <Button type="button" variant="gold" onClick={openCreate}>
-                Add project
-              </Button>
-            ) : undefined
+            <Button type="button" variant="gold" onClick={openCreate}>
+              Add project
+            </Button>
           }
         />
       )}
@@ -418,6 +465,21 @@ export default function ProjectsPage() {
           onClose={() => setDraft(null)}
         >
           <form onSubmit={saveProject} className="space-y-4">
+            <SelectField
+              label="Project type"
+              value={draft.projectType}
+              onChange={(value) => setDraft({
+                ...draft,
+                projectType: value as ProjectType,
+                clientAccountId: value === "client" ? (draft.clientAccountId || accounts[0]?.id || "") : "",
+                clientBrandName: value === "client" ? draft.clientBrandName : "",
+                serviceCategory: value === "client" ? draft.serviceCategory : "",
+              })}
+              options={[
+                { label: "Client delivery", value: "client" },
+                { label: "Internal OEG project", value: "internal" },
+              ]}
+            />
             <FormInput
               label="Project name"
               required
@@ -428,46 +490,45 @@ export default function ProjectsPage() {
               }
             />
             <div className="grid gap-4 sm:grid-cols-2">
-              <SelectField
-                label="Client account"
-                required
-                value={draft.clientAccountId}
-                onChange={(clientAccountId) =>
-                  setDraft({ ...draft, clientAccountId })
-                }
-                options={
-                  accounts.length
+              {draft.projectType === "client" && (
+                <SelectField
+                  label="Client account"
+                  required
+                  value={draft.clientAccountId}
+                  onChange={(clientAccountId) => setDraft({ ...draft, clientAccountId })}
+                  options={accounts.length
                     ? accounts.map((acc) => ({ label: acc.name, value: acc.id }))
-                    : [{ label: "Create a CRM account first", value: "" }]
-                }
-              />
+                    : [{ label: "Create a CRM account first", value: "" }]}
+                />
+              )}
               <SelectField
-                label="Responsible division"
+                label={draft.projectType === "internal" ? "OEG division" : "Responsible division"}
+                required={draft.projectType === "internal"}
                 value={draft.responsibleDivisionId}
                 onChange={(responsibleDivisionId) =>
                   setDraft({ ...draft, responsibleDivisionId })
                 }
                 options={[
-                  { label: "Unassigned", value: "" },
+                  ...(draft.projectType === "client" ? [{ label: "Unassigned", value: "" }] : []),
                   ...divisions.map((div) => ({ label: div.name, value: div.id })),
                 ]}
               />
-              <FormInput
+              {draft.projectType === "client" && <FormInput
                 label="Client brand name"
                 maxLength={200}
                 value={draft.clientBrandName}
                 onChange={(event) =>
                   setDraft({ ...draft, clientBrandName: event.currentTarget.value })
                 }
-              />
-              <FormInput
+              />}
+              {draft.projectType === "client" && <FormInput
                 label="Service category"
                 maxLength={100}
                 value={draft.serviceCategory}
                 onChange={(event) =>
                   setDraft({ ...draft, serviceCategory: event.currentTarget.value })
                 }
-              />
+              />}
               <SelectField
                 label="Status"
                 value={draft.status}
@@ -479,6 +540,21 @@ export default function ProjectsPage() {
                   value,
                 }))}
               />
+              <SelectField
+                label="Priority"
+                value={draft.priority}
+                onChange={(value) => setDraft({ ...draft, priority: value as ProjectPriority })}
+                options={["Urgent", "High", "Normal", "Low"].map((value) => ({ label: value, value }))}
+              />
+              <FormInput
+                label="Progress (%)"
+                type="number"
+                min="0"
+                max="100"
+                step="1"
+                value={draft.progress}
+                onChange={(event) => setDraft({ ...draft, progress: event.currentTarget.value })}
+              />
               <FormInput
                 label="Contract value"
                 type="number"
@@ -487,6 +563,16 @@ export default function ProjectsPage() {
                 value={draft.contractValue}
                 onChange={(event) =>
                   setDraft({ ...draft, contractValue: event.currentTarget.value })
+                }
+              />
+              <FormInput
+                label="Actual project expenses"
+                type="number"
+                min="0"
+                step="0.01"
+                value={draft.actualExpense}
+                onChange={(event) =>
+                  setDraft({ ...draft, actualExpense: event.currentTarget.value })
                 }
               />
               <FormInput
@@ -540,7 +626,7 @@ export default function ProjectsPage() {
                 type="submit"
                 variant="gold"
                 isLoading={isSaving}
-                disabled={!draft.clientAccountId}
+                disabled={draft.projectType === "client" ? !draft.clientAccountId : !draft.responsibleDivisionId}
               >
                 {editingId === null ? "Add project" : "Save changes"}
               </Button>
@@ -554,15 +640,21 @@ export default function ProjectsPage() {
           <div className="space-y-4">
             <div className="grid gap-3 rounded-lg border border-soft-grey bg-charcoal/40 p-4 sm:grid-cols-2">
               <p>
-                <span className="block text-xs text-text-muted">Client account</span>
+                <span className="block text-xs text-text-muted">{selected.projectType === "internal" ? "Project type" : "Client account"}</span>
                 <span className="mt-1 block text-sm text-text-primary">
-                  {selected.clientAccountName ?? "Unknown"}
+                  {selected.projectType === "internal" ? "Internal OEG project" : selected.clientAccountName ?? "Unknown"}
                 </span>
               </p>
               <p>
                 <span className="block text-xs text-text-muted">Division</span>
                 <span className="mt-1 block text-sm text-text-primary">
                   {selected.responsibleDivisionName ?? "Unassigned"}
+                </span>
+              </p>
+              <p>
+                <span className="block text-xs text-text-muted">Actual expenses</span>
+                <span className="mt-1 block text-sm text-text-primary">
+                  {formatProjectMoney(selected.actualExpense, selected.currency)}
                 </span>
               </p>
               <p>

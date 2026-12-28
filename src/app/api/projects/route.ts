@@ -17,6 +17,8 @@ import {
   readOptionalDateString,
   readOptionalNumberField,
   readStringField,
+  validateProjectClassification,
+  validateProjectProgress,
   recordAuditLog,
   requireDatabase,
   resolveActorAppUserId,
@@ -30,8 +32,11 @@ const allowedStatuses = [
   "completed",
   "cancelled",
 ] as const;
+const allowedProjectTypes = ["client", "internal"] as const;
+const allowedPriorities = ["Urgent", "High", "Normal", "Low"] as const;
 
 const allowedKeys = new Set([
+  "projectType",
   "clientAccountId",
   "responsibleDivisionId",
   "projectName",
@@ -39,9 +44,12 @@ const allowedKeys = new Set([
   "description",
   "serviceCategory",
   "status",
+  "priority",
+  "progress",
   "startDate",
   "targetEndDate",
   "contractValue",
+  "actualExpense",
   "currency",
 ]);
 
@@ -93,6 +101,7 @@ export async function GET(request: Request) {
       database
         .select({
           id: clientProjects.id,
+          projectType: clientProjects.projectType,
           clientAccountId: clientProjects.clientAccountId,
           clientAccountName: crmAccounts.name,
           responsibleDivisionId: clientProjects.responsibleDivisionId,
@@ -102,10 +111,13 @@ export async function GET(request: Request) {
           description: clientProjects.description,
           serviceCategory: clientProjects.serviceCategory,
           status: clientProjects.status,
+          priority: clientProjects.priority,
+          progress: clientProjects.progress,
           startDate: clientProjects.startDate,
           targetEndDate: clientProjects.targetEndDate,
           completedAt: clientProjects.completedAt,
           contractValue: clientProjects.contractValue,
+          actualExpense: clientProjects.actualExpense,
           currency: clientProjects.currency,
           createdAt: clientProjects.createdAt,
           updatedAt: clientProjects.updatedAt,
@@ -163,14 +175,14 @@ export async function POST(request: Request) {
       required: true,
       maxLength: 200,
     })!;
-    const clientAccountId = readStringField(body, "clientAccountId", {
-      required: true,
-      maxLength: 36,
-    })!;
-    if (!isUuid(clientAccountId)) {
-      throw new ApiInputError("clientAccountId is invalid.");
+    const projectType = readEnumField(body, "projectType", allowedProjectTypes, false) ?? "client";
+    const clientAccountRaw = readStringField(body, "clientAccountId", { maxLength: 36 });
+    let clientAccountId: string | null = null;
+    if (clientAccountRaw) {
+      if (!isUuid(clientAccountRaw)) throw new ApiInputError("clientAccountId is invalid.");
+      await assertAccountInOrganization(context.organizationId, clientAccountRaw);
+      clientAccountId = clientAccountRaw;
     }
-    await assertAccountInOrganization(context.organizationId, clientAccountId);
 
     const divisionRaw = readStringField(body, "responsibleDivisionId", {
       maxLength: 36,
@@ -183,6 +195,7 @@ export async function POST(request: Request) {
       await assertDivisionInOrganization(context.organizationId, divisionRaw);
       responsibleDivisionId = divisionRaw;
     }
+    validateProjectClassification(projectType, clientAccountId, responsibleDivisionId);
 
     const clientBrandName =
       readStringField(body, "clientBrandName", { maxLength: 200 }) ?? null;
@@ -192,6 +205,11 @@ export async function POST(request: Request) {
       readStringField(body, "serviceCategory", { maxLength: 100 }) ?? null;
     const status =
       readEnumField(body, "status", allowedStatuses, false) ?? "planning";
+    const priority =
+      readEnumField(body, "priority", allowedPriorities, false) ?? "Normal";
+    const progress = validateProjectProgress(
+      readOptionalNumberField(body, "progress", { min: 0, max: 100 }),
+    );
 
     const startDateStr = readOptionalDateString(body, "startDate");
     const targetEndDateStr = readOptionalDateString(body, "targetEndDate");
@@ -201,6 +219,10 @@ export async function POST(request: Request) {
 
     const contractValue = readOptionalNumberField(body, "contractValue", {
       min: 0,
+    });
+    const actualExpense = readOptionalNumberField(body, "actualExpense", {
+      min: 0,
+      max: 999_999_999_999.99,
     });
     const currencyRaw = readStringField(body, "currency", { maxLength: 3 });
     const currency = currencyRaw ? currencyRaw.toUpperCase() : "GBP";
@@ -214,6 +236,7 @@ export async function POST(request: Request) {
       .insert(clientProjects)
       .values({
         organizationId: context.organizationId,
+        projectType,
         clientAccountId,
         responsibleDivisionId,
         projectName,
@@ -221,6 +244,8 @@ export async function POST(request: Request) {
         description,
         serviceCategory,
         status,
+        priority,
+        progress,
         startDate: startDateStr ? new Date(`${startDateStr}T00:00:00Z`) : null,
         targetEndDate: targetEndDateStr
           ? new Date(`${targetEndDateStr}T00:00:00Z`)
@@ -229,6 +254,10 @@ export async function POST(request: Request) {
         contractValue:
           contractValue !== undefined && contractValue !== null
             ? String(contractValue)
+            : null,
+        actualExpense:
+          actualExpense !== undefined && actualExpense !== null
+            ? String(actualExpense)
             : null,
         currency,
         createdBy,

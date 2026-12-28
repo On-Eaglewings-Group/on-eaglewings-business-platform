@@ -22,8 +22,8 @@ CREATE TABLE IF NOT EXISTS "public"."opportunities" (
   CONSTRAINT "opportunities_stage_check" CHECK ("stage"::text = ANY (ARRAY['Prospecting', 'Qualification', 'Proposal', 'Negotiation', 'Closed Won', 'Closed Lost']::text[])),
   CONSTRAINT "opportunities_organization_id_required_check" CHECK ("organization_id" IS NOT NULL),
   CONSTRAINT "opportunities_id_organization_id_unique" UNIQUE ("id", "organization_id"),
-  CONSTRAINT "opportunities_account_organization_fk" FOREIGN KEY ("account_id", "organization_id") REFERENCES "public"."crm_accounts"("id", "organization_id"),
-  CONSTRAINT "opportunities_division_organization_fk" FOREIGN KEY ("division_id", "organization_id") REFERENCES "public"."divisions"("id", "organization_id")
+  CONSTRAINT "opportunities_account_organization_fk" FOREIGN KEY ("account_id", "organization_id") REFERENCES "public"."crm_accounts"("id", "organization_id") ON DELETE SET NULL (account_id),
+  CONSTRAINT "opportunities_division_organization_fk" FOREIGN KEY ("division_id", "organization_id") REFERENCES "public"."divisions"("id", "organization_id") ON DELETE SET NULL (division_id)
 );--> statement-breakpoint
 CREATE INDEX IF NOT EXISTS "opportunities_organization_id_index" ON "public"."opportunities" USING btree ("organization_id");--> statement-breakpoint
 CREATE INDEX IF NOT EXISTS "opportunities_account_id_index" ON "public"."opportunities" USING btree ("account_id");--> statement-breakpoint
@@ -48,7 +48,7 @@ CREATE TABLE IF NOT EXISTS "public"."follow_ups" (
   CONSTRAINT "follow_ups_status_check" CHECK ("status"::text = ANY (ARRAY['Outstanding', 'Completed']::text[])),
   CONSTRAINT "follow_ups_subject_not_blank" CHECK (length(TRIM(BOTH FROM "subject")) > 0),
   CONSTRAINT "follow_ups_id_organization_id_unique" UNIQUE ("id", "organization_id"),
-  CONSTRAINT "follow_ups_account_organization_fk" FOREIGN KEY ("account_id", "organization_id") REFERENCES "public"."crm_accounts"("id", "organization_id")
+  CONSTRAINT "follow_ups_account_organization_fk" FOREIGN KEY ("account_id", "organization_id") REFERENCES "public"."crm_accounts"("id", "organization_id") ON DELETE SET NULL (account_id)
 );--> statement-breakpoint
 CREATE INDEX IF NOT EXISTS "follow_ups_organization_id_index" ON "public"."follow_ups" USING btree ("organization_id");--> statement-breakpoint
 CREATE INDEX IF NOT EXISTS "follow_ups_account_id_index" ON "public"."follow_ups" USING btree ("account_id");

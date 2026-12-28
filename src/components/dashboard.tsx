@@ -20,6 +20,7 @@ import {
   type DashboardActivityItem,
 } from "@/components/dashboard/recent-activity";
 import { Badge } from "@/components/ui/badge";
+import { readApiErrorMessage } from "@/lib/api/client-error";
 
 const QUICK_ACTIONS = [
   { label: "Add client", href: "/crm-clients" },
@@ -62,7 +63,12 @@ export function Dashboard() {
           cache: "no-store",
         });
         if (!response.ok) {
-          throw new Error("Failed to fetch dashboard statistics");
+          throw new Error(
+            await readApiErrorMessage(
+              response,
+              "Unable to load dashboard statistics.",
+            ),
+          );
         }
         const payload = (await response.json()) as DashboardPayload;
         setData(payload);

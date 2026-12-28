@@ -165,7 +165,8 @@ to `src/db/auth-schema.ts` / `schemaFilter: ["auth"]` and never manages the
 ## Reproducible baseline (fresh install / disaster recovery)
 
 `drizzle/baseline/full-schema-baseline.sql` supplies the missing DDL as one
-idempotent file that reproduces the exact **current** (post-`0004`) end state:
+consolidated clean-install artifact matching the current application schema,
+including the definitions represented by `0000` through `0006`:
 
 - `CREATE SCHEMA IF NOT EXISTS auth` and the eight Better Auth tables with
   guarded foreign keys and indexes;
@@ -175,6 +176,7 @@ idempotent file that reproduces the exact **current** (post-`0004`) end state:
   via a guarded `ALTER` so the live semantics match exactly;
 - row-level security (`ENABLE` + `FORCE` + four policies per table) on the nine
   tenant tables, mirroring `0004`.
+- actual project expense (`actual_expense`) represented by `0006`.
 
 Design constraints honoured:
 
@@ -182,10 +184,16 @@ Design constraints honoured:
   `drizzle/meta/_journal.json`, so `drizzle-kit migrate` never reads or applies
   it. The committed migration history and the `drizzle.__drizzle_migrations`
   ledger are untouched and remain the source of truth.
+- Applying the flattened baseline does not prove any numbered migration ran.
+  It does not create `drizzle.__drizzle_migrations`; the ledger must remain
+  absent until a separate clean-baseline equivalent-state adoption procedure
+  is reviewed, independently verified, and explicitly approved.
 - The file contains **no** `DROP TABLE`, `TRUNCATE`, `DELETE` or `ALTER COLUMN`.
   It is intended for an empty database or one matching this baseline. Its
   `CREATE TABLE IF NOT EXISTS` statements skip existing tables; it does not add
-  missing columns to them and is not a reconciliation migration.
+  missing columns to them and is not a reconciliation migration. Operational
+  runners must require a proven-empty target rather than rely on that
+  idempotency against a partial schema.
 - It is never applied to the existing staging or production database.
 
 ### Rollback strategy
@@ -359,11 +367,16 @@ This production role was not provisioned by the verification-only script.
 ## Recovery procedure (disaster recovery into a fresh database)
 
 ```text
-1. Provision a new, empty PostgreSQL database and an administrator role.
-2. Apply drizzle/baseline/full-schema-baseline.sql (idempotent full schema).
-3. Restore the data from the latest backup (pg_dump/pg_restore or Neon branch).
-4. Stamp drizzle.__drizzle_migrations with the 0000-0004 rows (hash + when) so
-   the ledger matches meta/_journal.json; do not re-run 0002-0004 SQL.
+1. Provision a new, empty PostgreSQL database and independently verify its
+   exact target identity and recovery point.
+2. Apply the checksum-pinned clean baseline only through a separately reviewed,
+   transaction-wrapped, empty-target runner.
+3. Restore data only from a verified backup whose schema version and ownership
+   semantics match the installed baseline; otherwise stop for an explicit
+   data-migration plan.
+4. Do not invent Drizzle ledger rows. Before any later staged migration, use a
+   separately reviewed clean-baseline equivalent-state ledger-adoption
+   procedure with full catalog comparison and independent approval.
 5. Create and review a target-specific least-privilege runtime-role script for
    the recovered target. Do not reuse
    `drizzle/runtime-app-role.provisioning.sql`; it is restricted to the

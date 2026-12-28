@@ -36,6 +36,20 @@
       "when": 1796251800000,
       "tag": "0004_rls_tenant_isolation",
       "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1797435193795,
+      "tag": "0005_project_tracking_and_actual_revenue",
+      "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1798134977833,
+      "tag": "0006_project_actual_expenses",
+      "breakpoints": true
     }
   ]
 }

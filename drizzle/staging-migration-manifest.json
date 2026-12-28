@@ -1,0 +1,39 @@
+{
+  "format": 1,
+  "purpose": "Source checksum lock for the staged OEG Office rehearsal runner. This manifest is not baseline or execution approval.",
+  "target": {
+    "projectId": "autumn-paper-57951420",
+    "branchId": "br-purple-silence-bhexzvvh",
+    "database": "neondb",
+    "hostname": "ep-solitary-dew-bhcvubip.c-10.eu-central-1.aws.neon.tech"
+  },
+  "targetProfiles": {
+    "dashboard-schema-rehearsal": {
+      "projectId": "autumn-paper-57951420",
+      "branchId": "br-fragrant-hill-bhe90l7n",
+      "branchName": "oeg-office-dashboard-schema-rehearsal-20261224",
+      "parentBranchId": "br-purple-silence-bhexzvvh",
+      "parentLsn": "0/251A0A8",
+      "parentTimestamp": "2026-12-24T20:04:41Z",
+      "endpointId": "ep-delicate-art-bhos8ibj",
+      "hostname": "ep-delicate-art-bhos8ibj.c-10.eu-central-1.aws.neon.tech",
+      "database": "neondb",
+      "expectedOwnerSessions": 3
+    }
+  },
+  "executionStages": {
+    "A": ["0000_common_gauntlet"],
+    "B": ["0001_organization_scope", "0002_opportunities_and_follow_ups", "0003_auth_rate_limits"],
+    "C": ["0005_project_tracking_and_actual_revenue", "0006_project_actual_expenses"],
+    "D": ["0004_rls_tenant_isolation"]
+  },
+  "entries": [
+    { "idx": 0, "tag": "0000_common_gauntlet", "when": 1796237554678, "sha256": "1bc233a0ed1f9489c4fe0e3b57d4d450812fb228df973ba13047614e0fd91991" },
+    { "idx": 1, "tag": "0001_organization_scope", "when": 1796250454966, "sha256": "1520d45b500e747fd2190bb939452c93802c6c31df1e652083e6c252c59bb415" },
+    { "idx": 2, "tag": "0002_opportunities_and_follow_ups", "when": 1796250600000, "sha256": "7483ae9d3ce7350f01245f80a20f6c4484afda97e176ec310201fc6e4a16ac5c" },
+    { "idx": 3, "tag": "0003_auth_rate_limits", "when": 1796251200000, "sha256": "2a39589d3995e650d90c3ea0d772a86fa975575ead39f83ccd922d6f141dca07" },
+    { "idx": 4, "tag": "0004_rls_tenant_isolation", "when": 1796251800000, "sha256": "4af0fce217be10d59681bf20d511c92a924d3e8bff8839eebfa7802da28cae53" },
+    { "idx": 5, "tag": "0005_project_tracking_and_actual_revenue", "when": 1797435193795, "sha256": "1a5292c4742052c9b5df88d2a0201bb4b0b1c73f6f606ce373416c934e6b82fa" },
+    { "idx": 6, "tag": "0006_project_actual_expenses", "when": 1798134977833, "sha256": "7337ec1015903042964f02ee64843087305ec93e7bcce9b31c08dbca1e00c0fd" }
+  ]
+}

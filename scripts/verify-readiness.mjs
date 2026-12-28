@@ -33,6 +33,13 @@ const REQUIRED_PUBLIC_TABLES = [
   "user_roles",
 ];
 
+const REHEARSAL_HOSTNAME =
+  "ep-solitary-dew-bhcvubip.c-10.eu-central-1.aws.neon.tech";
+const RETIRED_STAGING_HOSTNAMES = new Set([
+  "ep-weathered-meadow-bhmx8z4j.c-10.eu-central-1.aws.neon.tech",
+  "ep-weathered-meadow-bhmx8z4j-pooler.c-10.eu-central-1.aws.neon.tech",
+]);
+
 async function checkTarget(label, rawUrl) {
   if (!rawUrl) {
     console.log(`[FAIL] ${label}: environment variable is not set.`);
@@ -43,6 +50,37 @@ async function checkTarget(label, rawUrl) {
     parsed = new URL(rawUrl);
   } catch {
     console.log(`[FAIL] ${label}: invalid URL syntax.`);
+    return false;
+  }
+
+  if (label === "OEG_STAGING_DATABASE_URL") {
+    const sslModes = parsed.searchParams.getAll("sslmode");
+    const allowedQueryKeys = new Set(["sslmode", "channel_binding"]);
+    const channelBindingModes = parsed.searchParams.getAll("channel_binding");
+    if (
+      !["postgres:", "postgresql:"].includes(parsed.protocol) ||
+      parsed.hostname !== REHEARSAL_HOSTNAME ||
+      parsed.pathname !== "/neondb" ||
+      sslModes.length !== 1 ||
+      sslModes[0].toLowerCase() !== "require" ||
+      [...parsed.searchParams.keys()].some((key) => !allowedQueryKeys.has(key)) ||
+      channelBindingModes.length > 1 ||
+      (channelBindingModes.length === 1 && channelBindingModes[0].toLowerCase() !== "require") ||
+      (parsed.port && parsed.port !== "5432") ||
+      parsed.hash
+    ) {
+      console.log(`[FAIL] ${label}: target is outside the verified rehearsal endpoint allowlist.`);
+      return false;
+    }
+  }
+
+  if (
+    label === "DATABASE_URL" &&
+    (parsed.hostname === REHEARSAL_HOSTNAME ||
+      RETIRED_STAGING_HOSTNAMES.has(parsed.hostname) ||
+      ["host", "hostaddr", "port", "service", "dbname"].some((key) => parsed.searchParams.has(key)))
+  ) {
+    console.log(`[FAIL] ${label}: Production URL points to staging or overrides its connection target.`);
     return false;
   }
 

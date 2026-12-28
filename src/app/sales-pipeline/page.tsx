@@ -30,6 +30,7 @@ type Opportunity = {
   divisionId: string | null;
   divisionName: string | null;
   value: string | null;
+  actualRevenue: string | null;
   currency: string | null;
   stage: Stage;
   probability: string | null;
@@ -45,6 +46,7 @@ type OpportunityDraft = {
   accountId: string;
   divisionId: string;
   value: string;
+  actualRevenue: string;
   currency: string;
   stage: Stage;
   probability: string;
@@ -67,6 +69,7 @@ const EMPTY_DRAFT: OpportunityDraft = {
   accountId: "",
   divisionId: "",
   value: "",
+  actualRevenue: "",
   currency: "GBP",
   stage: "Prospecting",
   probability: "25",
@@ -212,6 +215,7 @@ export default function SalesPipelinePage() {
       accountId: item.accountId ?? "",
       divisionId: item.divisionId ?? "",
       value: item.value ?? "",
+      actualRevenue: item.actualRevenue ?? "",
       currency: item.currency ?? "GBP",
       stage: item.stage,
       probability: item.probability ?? "0",
@@ -233,6 +237,7 @@ export default function SalesPipelinePage() {
         accountId: draft.accountId || null,
         divisionId: draft.divisionId || null,
         value: draft.value ? Number(draft.value) : null,
+        actualRevenue: draft.actualRevenue ? Number(draft.actualRevenue) : null,
         currency: (draft.currency || "GBP").toUpperCase(),
         stage: draft.stage,
         probability: draft.probability ? Number(draft.probability) : 0,
@@ -296,9 +301,19 @@ export default function SalesPipelinePage() {
     }
   }
 
-  const openPipelineValue = opportunities
-    .filter((item) => !["Closed Won", "Closed Lost"].includes(item.stage))
-    .reduce((sum, item) => sum + Number(item.value ?? 0), 0);
+  const groupValuesByCurrency = (items: Opportunity[], field: "value" | "actualRevenue") => {
+    const totals = new Map<string, number>();
+    for (const item of items) {
+      const code = item.currency || "GBP";
+      totals.set(code, (totals.get(code) ?? 0) + Number(item[field] ?? 0));
+    }
+    return Array.from(totals.entries()).filter(([, amount]) => amount !== 0);
+  };
+  const openPipelineByCurrency = groupValuesByCurrency(
+    opportunities.filter((item) => !["Closed Won", "Closed Lost"].includes(item.stage)),
+    "value",
+  );
+  const actualRevenueByCurrency = groupValuesByCurrency(opportunities, "actualRevenue");
 
   return (
     <ModulePage
@@ -323,7 +338,7 @@ export default function SalesPipelinePage() {
         </div>
       )}
 
-      <div className="grid gap-4 sm:grid-cols-3">
+      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
         <Card className="p-4">
           <p className="text-sm text-text-secondary">Open opportunities</p>
           <p className="mt-1 text-2xl font-semibold text-text-primary">
@@ -337,7 +352,21 @@ export default function SalesPipelinePage() {
         <Card className="p-4">
           <p className="text-sm text-text-secondary">Open pipeline value</p>
           <p className="mt-1 text-2xl font-semibold text-text-primary">
-            {formatMoney(String(openPipelineValue), "GBP")}
+            {openPipelineByCurrency.length
+              ? openPipelineByCurrency.map(([code, amount]) => (
+                  <span key={code} className="mr-2 inline-block">{formatMoney(String(amount), code)}</span>
+                ))
+              : "—"}
+          </p>
+        </Card>
+        <Card className="p-4">
+          <p className="text-sm text-text-secondary">Actual revenue recorded</p>
+          <p className="mt-1 text-2xl font-semibold text-emerald-300">
+            {actualRevenueByCurrency.length
+              ? actualRevenueByCurrency.map(([code, amount]) => (
+                  <span key={code} className="mr-2 inline-block">{formatMoney(String(amount), code)}</span>
+                ))
+              : "—"}
           </p>
         </Card>
         <Card className="p-4">
@@ -500,6 +529,14 @@ export default function SalesPipelinePage() {
                 }
               />
               <FormInput
+                label="Actual revenue"
+                type="number"
+                min="0"
+                step="0.01"
+                value={draft.actualRevenue}
+                onChange={(event) => setDraft({ ...draft, actualRevenue: event.currentTarget.value })}
+              />
+              <FormInput
                 label="Currency (ISO 3-letter)"
                 maxLength={3}
                 value={draft.currency}
@@ -587,6 +624,12 @@ export default function SalesPipelinePage() {
                 <span className="block text-xs text-text-muted">Value</span>
                 <span className="mt-1 block text-sm text-text-primary">
                   {formatMoney(selected.value, selected.currency)}
+                </span>
+              </p>
+              <p>
+                <span className="block text-xs text-text-muted">Actual revenue</span>
+                <span className="mt-1 block text-sm text-text-primary">
+                  {selected.actualRevenue === null ? "Not recorded" : formatMoney(selected.actualRevenue, selected.currency)}
                 </span>
               </p>
               <p>

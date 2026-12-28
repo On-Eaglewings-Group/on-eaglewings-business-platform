@@ -6,39 +6,31 @@ import {
   assertNoExistingRecords,
   BootstrapAbort,
   collectInitialOwnerPassword,
-  createVisibleTerminalPrompt,
+  createHiddenTerminalPrompt,
+  generateBootstrapId,
   runBootstrap,
   validatePassword,
   validateStagingDatabaseUrl,
   withBootstrapAdvisoryLock,
 } from "./bootstrap-first-owner.mjs";
 import { authTables } from "../src/db/auth-schema.ts";
+import { OEG_OWNER } from "../src/lib/auth/google-owner-policy.ts";
 
 const stagingUrl =
-  "postgresql://test:test@ep-weathered-meadow-bhmx8z4j.c-10.eu-central-1.aws.neon.tech/neondb?sslmode=require";
+  "postgresql://test:test@ep-solitary-dew-bhcvubip.c-10.eu-central-1.aws.neon.tech/neondb?sslmode=require";
 
-function makeFakeReadline(answers) {
-  const readline = new EventEmitter();
-  readline.questions = [];
-  readline.closed = false;
-  readline.question = (prompt, callback) => {
-    readline.questions.push(prompt);
-    const answer = answers.shift();
-    if (answer === "interrupt") {
-      readline.emit("SIGINT");
-      return;
-    }
-    if (answer === "close") {
-      readline.emit("close");
-      return;
-    }
-    callback(answer);
+function makeFakeInput(chunks) {
+  const input = new EventEmitter();
+  input.isTTY = true;
+  input.rawModes = [];
+  input.setRawMode = (enabled) => input.rawModes.push(enabled);
+  input.isPaused = () => true;
+  input.pause = () => {};
+  input.resume = () => {
+    const chunk = chunks.shift();
+    if (chunk !== undefined) setImmediate(() => input.emit("data", chunk));
   };
-  readline.close = () => {
-    readline.closed = true;
-    readline.emit("close");
-  };
-  return readline;
+  return input;
 }
 
 function makePromptOutput() {
@@ -51,55 +43,40 @@ function makePromptOutput() {
   };
 }
 
-test("uses terminal echo and collects matching password entries", async () => {
-  const readline = makeFakeReadline(["abcdefgh", "abcdefgh"]);
-  const input = { isTTY: true };
-  const output = { isTTY: true };
+test("collects matching passwords with terminal echo disabled", async () => {
+  const input = makeFakeInput(["abcdefgh\r", "abcdefgh\r"]);
   const promptOutput = makePromptOutput();
-  let readlineOptions;
-  const terminalPrompt = createVisibleTerminalPrompt({
+  promptOutput.isTTY = true;
+  const terminalPrompt = createHiddenTerminalPrompt({
     input,
-    output,
-    createReadline(options) {
-      readlineOptions = options;
-      return readline;
-    },
+    output: promptOutput,
   });
 
   try {
-    const password = await collectInitialOwnerPassword(
-      terminalPrompt.ask,
-      promptOutput,
-    );
+    const password = await collectInitialOwnerPassword(terminalPrompt.ask);
 
     assert.equal(password, "abcdefgh");
-    assert.deepEqual(readlineOptions, { input, output, terminal: true });
-    assert.deepEqual(readline.questions, [
+    assert.deepEqual(promptOutput.writes, [
       "Initial owner password: ",
       "Confirm password: ",
     ]);
-    assert.deepEqual(promptOutput.writes, [
-      "WARNING: Your password will be visible on screen while you type.\n",
-    ]);
+    assert.deepEqual(input.rawModes, [true, false, true, false]);
   } finally {
     terminalPrompt.close();
   }
 });
 
 test("rejects mismatched password confirmation", async () => {
-  const readline = makeFakeReadline(["abcdefgh", "abcdefghi"]);
-  const terminalPrompt = createVisibleTerminalPrompt({
-    input: { isTTY: true },
-    output: { isTTY: true },
-    createReadline: () => readline,
+  const terminalPrompt = createHiddenTerminalPrompt({
+    input: makeFakeInput(["abcdefgh\r", "abcdefghi\r"]),
+    output: Object.assign(makePromptOutput(), { isTTY: true }),
   });
 
   try {
     await assert.rejects(
-      collectInitialOwnerPassword(terminalPrompt.ask, makePromptOutput()),
+      collectInitialOwnerPassword(terminalPrompt.ask),
       /passwords did not match/,
     );
-    assert.equal(readline.questions.length, 2);
   } finally {
     terminalPrompt.close();
   }
@@ -115,20 +92,19 @@ test("enforces Better Auth password length limits without extra character rules"
   );
 });
 
-test("cancels visible password entry without requesting confirmation", async () => {
-  const readline = makeFakeReadline(["interrupt"]);
-  const terminalPrompt = createVisibleTerminalPrompt({
-    input: { isTTY: true },
-    output: { isTTY: true },
-    createReadline: () => readline,
+test("cancels hidden password entry without requesting confirmation", async () => {
+  const input = makeFakeInput(["\u0003"]);
+  const terminalPrompt = createHiddenTerminalPrompt({
+    input,
+    output: Object.assign(makePromptOutput(), { isTTY: true }),
   });
 
   try {
     await assert.rejects(
-      collectInitialOwnerPassword(terminalPrompt.ask, makePromptOutput()),
+      collectInitialOwnerPassword(terminalPrompt.ask),
       /cancelled/,
     );
-    assert.deepEqual(readline.questions, ["Initial owner password: "]);
+    assert.deepEqual(input.rawModes, [true, false]);
   } finally {
     terminalPrompt.close();
   }
@@ -136,6 +112,20 @@ test("cancels visible password entry without requesting confirmation", async () 
 
 test("accepts only the approved staging endpoint and database", () => {
   assert.equal(validateStagingDatabaseUrl(stagingUrl).pathname, "/neondb");
+  assert.throws(
+    () => validateStagingDatabaseUrl(
+      "postgresql://test:test@ep-weathered-meadow-bhmx8z4j.c-10.eu-central-1.aws.neon.tech/neondb?sslmode=require",
+    ),
+    BootstrapAbort,
+  );
+  for (const runtimeRole of ["oeg_app", "oeg_office_app"]) {
+    assert.throws(
+      () => validateStagingDatabaseUrl(
+        `postgresql://${runtimeRole}:test@ep-solitary-dew-bhcvubip.c-10.eu-central-1.aws.neon.tech/neondb?sslmode=require`,
+      ),
+      BootstrapAbort,
+    );
+  }
   assert.throws(
     () =>
       validateStagingDatabaseUrl(
@@ -146,14 +136,14 @@ test("accepts only the approved staging endpoint and database", () => {
   assert.throws(
     () =>
       validateStagingDatabaseUrl(
-        "postgresql://test:test@ep-weathered-meadow-bhmx8z4j.c-10.eu-central-1.aws.neon.tech/other?sslmode=require",
+        "postgresql://test:test@ep-solitary-dew-bhcvubip.c-10.eu-central-1.aws.neon.tech/other?sslmode=require",
       ),
     BootstrapAbort,
   );
   assert.throws(
     () =>
       validateStagingDatabaseUrl(
-        "postgresql://test:test@ep-weathered-meadow-bhmx8z4j.c-10.eu-central-1.aws.neon.tech/neondb?sslmode=prefer",
+        "postgresql://test:test@ep-solitary-dew-bhcvubip.c-10.eu-central-1.aws.neon.tech/neondb?sslmode=prefer",
       ),
     BootstrapAbort,
   );
@@ -164,6 +154,13 @@ test("accepts only the approved staging endpoint and database", () => {
       ),
     BootstrapAbort,
   );
+});
+
+test("bootstrap fixes the owner ID to the Google authorization identity", () => {
+  assert.equal(generateBootstrapId({ model: "user" }), OEG_OWNER.id);
+  for (const model of ["session", "account", "organization", "member"]) {
+    assert.match(generateBootstrapId({ model }), /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i);
+  }
 });
 
 test("requires explicit staging selection and confirmation", () => {
@@ -344,7 +341,10 @@ function makeBootstrapAuthFactory(failureStage) {
       const state = transaction.state;
 
       if (route === "sign-up/email") {
-        state.user = { id: "bootstrap-user", email: "oneaglewingsgroup@gmail.com" };
+        state.user = {
+          id: failureStage === "wrong-owner-id" ? "unexpected-user" : OEG_OWNER.id,
+          email: OEG_OWNER.email,
+        };
         state.accountCreated = true;
         state.session = {
           id: "bootstrap-session",
@@ -420,6 +420,7 @@ function makeBootstrapAuthFactory(failureStage) {
 }
 
 for (const failureStage of [
+  "wrong-owner-id",
   "organization",
   "membership",
   "active-organization",
@@ -462,7 +463,7 @@ test("refuses a second bootstrap after a successful first attempt", async () => 
     /existing user/,
   );
 
-  assert.equal(committed.user.id, "bootstrap-user");
+  assert.equal(committed.user.id, OEG_OWNER.id);
   assert.equal(committed.accountCreated, true);
   assert.equal(committed.organization.id, "bootstrap-organization");
   assert.equal(committed.membership.role, "owner");
@@ -489,6 +490,6 @@ test("serializes concurrent bootstrap attempts and commits only one", async () =
 
   assert.equal(results.filter((result) => result.status === "fulfilled").length, 1);
   assert.equal(results.filter((result) => result.status === "rejected").length, 1);
-  assert.equal(committed.user.id, "bootstrap-user");
+  assert.equal(committed.user.id, OEG_OWNER.id);
   assert.equal(committed.organization.id, "bootstrap-organization");
 });

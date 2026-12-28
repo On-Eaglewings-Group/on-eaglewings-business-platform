@@ -19,6 +19,8 @@ import {
   readOptionalDateString,
   readOptionalNumberField,
   readStringField,
+  validateProjectClassification,
+  validateProjectProgress,
   recordAuditLog,
   requireDatabase,
 } from "@/lib/api/helpers";
@@ -31,8 +33,11 @@ const allowedStatuses = [
   "completed",
   "cancelled",
 ] as const;
+const allowedProjectTypes = ["client", "internal"] as const;
+const allowedPriorities = ["Urgent", "High", "Normal", "Low"] as const;
 
 const allowedKeys = new Set([
+  "projectType",
   "clientAccountId",
   "responsibleDivisionId",
   "projectName",
@@ -40,9 +45,12 @@ const allowedKeys = new Set([
   "description",
   "serviceCategory",
   "status",
+  "priority",
+  "progress",
   "startDate",
   "targetEndDate",
   "contractValue",
+  "actualExpense",
   "currency",
 ]);
 
@@ -78,36 +86,48 @@ export async function PATCH(request: Request, { params }: RouteContext) {
     const body = await parseJsonObject(request, allowedKeys);
     const updates: Partial<typeof clientProjects.$inferInsert> = {};
 
+    let effectiveProjectType = existing.projectType as (typeof allowedProjectTypes)[number];
+    if (Object.hasOwn(body, "projectType")) {
+      effectiveProjectType = readEnumField(body, "projectType", allowedProjectTypes, true)!;
+      updates.projectType = effectiveProjectType;
+    }
+
+    let effectiveClientAccountId: string | null = existing.clientAccountId;
+    if (hasField(body, "clientAccountId")) {
+      const accountId = readStringField(body, "clientAccountId", { maxLength: 36 });
+      if (accountId) {
+        if (!isUuid(accountId)) throw new ApiInputError("clientAccountId is invalid.");
+        await assertAccountInOrganization(context.organizationId, accountId);
+        effectiveClientAccountId = accountId;
+      } else {
+        effectiveClientAccountId = null;
+      }
+      updates.clientAccountId = effectiveClientAccountId;
+    }
+
+    let effectiveDivisionId: string | null = existing.responsibleDivisionId;
+    if (hasField(body, "responsibleDivisionId")) {
+      const divisionId = readStringField(body, "responsibleDivisionId", { maxLength: 36 });
+      if (divisionId) {
+        if (!isUuid(divisionId)) throw new ApiInputError("responsibleDivisionId is invalid.");
+        await assertDivisionInOrganization(context.organizationId, divisionId);
+        effectiveDivisionId = divisionId;
+      } else {
+        effectiveDivisionId = null;
+      }
+      updates.responsibleDivisionId = effectiveDivisionId;
+    }
+    validateProjectClassification(
+      effectiveProjectType,
+      effectiveClientAccountId,
+      effectiveDivisionId,
+    );
+
     const projectName = readStringField(body, "projectName", { maxLength: 200 });
     if (projectName === null) {
       throw new ApiInputError("projectName cannot be blank.");
     }
     if (projectName !== undefined) updates.projectName = projectName;
-
-    if (hasField(body, "clientAccountId")) {
-      const accountId = readStringField(body, "clientAccountId", {
-        required: true,
-        maxLength: 36,
-      })!;
-      if (!isUuid(accountId)) throw new ApiInputError("clientAccountId is invalid.");
-      await assertAccountInOrganization(context.organizationId, accountId);
-      updates.clientAccountId = accountId;
-    }
-
-    if (hasField(body, "responsibleDivisionId")) {
-      const divisionId = readStringField(body, "responsibleDivisionId", {
-        maxLength: 36,
-      });
-      if (divisionId) {
-        if (!isUuid(divisionId)) {
-          throw new ApiInputError("responsibleDivisionId is invalid.");
-        }
-        await assertDivisionInOrganization(context.organizationId, divisionId);
-        updates.responsibleDivisionId = divisionId;
-      } else {
-        updates.responsibleDivisionId = null;
-      }
-    }
 
     const clientBrandName = readStringField(body, "clientBrandName", {
       maxLength: 200,
@@ -126,6 +146,15 @@ export async function PATCH(request: Request, { params }: RouteContext) {
     if (status !== undefined) {
       updates.status = status;
       updates.completedAt = status === "completed" ? new Date() : null;
+    }
+
+    const priority = readEnumField(body, "priority", allowedPriorities, false);
+    if (priority !== undefined) updates.priority = priority;
+
+    if (hasField(body, "progress")) {
+      updates.progress = validateProjectProgress(
+        readOptionalNumberField(body, "progress", { min: 0, max: 100 }),
+      );
     }
 
     let effectiveStartDate = existing.startDate;
@@ -161,6 +190,17 @@ export async function PATCH(request: Request, { params }: RouteContext) {
       updates.contractValue =
         contractValue !== undefined && contractValue !== null
           ? String(contractValue)
+          : null;
+    }
+
+    if (hasField(body, "actualExpense")) {
+      const actualExpense = readOptionalNumberField(body, "actualExpense", {
+        min: 0,
+        max: 999_999_999_999.99,
+      });
+      updates.actualExpense =
+        actualExpense !== undefined && actualExpense !== null
+          ? String(actualExpense)
           : null;
     }
 

@@ -1,40 +1,20 @@
 "use client"
 
 import { useEffect, useState } from "react"
-import { useRouter } from "next/navigation"
 import Link from "next/link"
 import { authClient, LOCAL_AUTH_ORIGIN } from "@/lib/auth-client"
+import { OEG_OWNER } from "@/lib/auth/google-owner-policy"
+import { getSafeAuthErrorMessage } from "@/lib/auth/safe-auth-error"
 
-interface OrganizationOption {
-  id: string
-  name: string
-}
-
-function getSafeAuthErrorMessage(
-  error: { code?: string; status?: number } | null | undefined
-) {
-  if (error?.code === "INVALID_ORIGIN") {
-    return process.env.NODE_ENV === "production"
-      ? "This sign-in request came from an untrusted site. Contact your administrator."
-      : `For local sign-in, open ${LOCAL_AUTH_ORIGIN}.`
-  }
-  if (error?.status === 401) {
-    return "Email or password was not accepted. If you need access, contact your administrator."
-  }
-  if (error?.status !== undefined && error.status >= 500) {
-    return "The sign-in service is temporarily unavailable. Contact your administrator if the problem continues."
-  }
-  return "Sign in could not be completed. Please try again."
+type AuthStatus = {
+  googleOAuthConfigured: boolean
+  missingVariables: string[]
 }
 
 export default function SignInPage() {
-  const router = useRouter()
-  const [email, setEmail] = useState("")
-  const [password, setPassword] = useState("")
-  const [error, setError] = useState<string | null>(null)
+  const [status, setStatus] = useState<AuthStatus | null>(null)
   const [isLoading, setIsLoading] = useState(false)
-  const [organizations, setOrganizations] = useState<OrganizationOption[]>([])
-  const [selectedOrganizationId, setSelectedOrganizationId] = useState("")
+  const [error, setError] = useState<string | null>(null)
 
   useEffect(() => {
     if (
@@ -44,259 +24,94 @@ export default function SignInPage() {
       window.location.replace(
         `${LOCAL_AUTH_ORIGIN}${window.location.pathname}${window.location.search}${window.location.hash}`
       )
+      return
     }
+
+    const oauthCallbackFailed = new URLSearchParams(window.location.search).has("error")
+    fetch("/api/auth/config", { cache: "no-store" })
+      .then(async (response) => {
+        if (!response.ok) throw new Error("Authentication status is unavailable.")
+        return await response.json() as AuthStatus
+      })
+      .then((authStatus) => {
+        setStatus(authStatus)
+        if (oauthCallbackFailed) {
+          setError("Google sign-in could not be completed. Choose the OEG administrator Google account and try again.")
+        }
+      })
+      .catch(() => {
+        setStatus({ googleOAuthConfigured: false, missingVariables: ["GOOGLE_CLIENT_ID", "GOOGLE_CLIENT_SECRET"] })
+        if (oauthCallbackFailed) {
+          setError("Google sign-in could not be completed. Choose the OEG administrator Google account and try again.")
+        }
+      })
   }, [])
 
-  const continueToDashboard = () => {
-    router.push("/dashboard")
-    router.refresh()
-  }
-
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault()
+  async function signInWithGoogle() {
+    if (!status?.googleOAuthConfigured || isLoading) return
     setError(null)
     setIsLoading(true)
-
     try {
-      const { error: signInError } = await authClient.signIn.email({
-        email,
-        password,
+      const { error: signInError } = await authClient.signIn.social({
+        provider: "google",
+        loginHint: OEG_OWNER.email,
+        callbackURL: "/auth/oauth-complete",
+        errorCallbackURL: "/auth/signin?error=google_oauth_failed",
       })
       if (signInError) {
-        setError(getSafeAuthErrorMessage(signInError))
-        return
+        setError(getSafeAuthErrorMessage(signInError, {
+          isProduction: process.env.NODE_ENV === "production",
+          localOrigin: LOCAL_AUTH_ORIGIN,
+        }))
+        setIsLoading(false)
       }
-
-      const { data: sessionData, error: sessionError } =
-        await authClient.getSession()
-      if (sessionError) {
-        setError(getSafeAuthErrorMessage(sessionError))
-        return
-      }
-      if (!sessionData?.user) {
-        setError(
-          "Sign-in was accepted, but a session could not be established. Please try again."
-        )
-        return
-      }
-
-      const { data: organizationData, error: organizationError } =
-        await authClient.organization.list()
-      if (organizationError) {
-        setError(getSafeAuthErrorMessage(organizationError))
-        return
-      }
-
-      const availableOrganizations = organizationData ?? []
-      if (availableOrganizations.length === 0) {
-        setError(
-          "Your account is signed in but is not assigned to an organization. Contact your administrator."
-        )
-        return
-      }
-
-      const activeOrganizationId =
-        sessionData.session.activeOrganizationId ?? null
-      if (
-        activeOrganizationId &&
-        availableOrganizations.some(
-          (organization) => organization.id === activeOrganizationId
-        )
-      ) {
-        continueToDashboard()
-        return
-      }
-
-      if (availableOrganizations.length === 1) {
-        const organization = availableOrganizations[0]
-        const { error: activationError } =
-          await authClient.organization.setActive({
-            organizationId: organization.id,
-          })
-        if (activationError) {
-          setError(getSafeAuthErrorMessage(activationError))
-          return
-        }
-
-        const { data: activatedSession, error: activatedSessionError } =
-          await authClient.getSession()
-        if (
-          activatedSessionError ||
-          activatedSession?.session.activeOrganizationId !== organization.id
-        ) {
-          setError(
-            "The active organization could not be restored. Please sign in again or contact your administrator."
-          )
-          return
-        }
-
-        continueToDashboard()
-        return
-      }
-
-      setOrganizations(availableOrganizations)
-      setSelectedOrganizationId(availableOrganizations[0].id)
-    } catch {
-      setError("Sign in could not be completed. Please try again.")
-    } finally {
-      setIsLoading(false)
-    }
-  }
-
-  const handleOrganizationSubmit = async (e: React.FormEvent) => {
-    e.preventDefault()
-    setError(null)
-    setIsLoading(true)
-
-    try {
-      const { error: activationError } =
-        await authClient.organization.setActive({
-          organizationId: selectedOrganizationId,
-        })
-      if (activationError) {
-        setError(getSafeAuthErrorMessage(activationError))
-        return
-      }
-
-      const { data: sessionData, error: sessionError } =
-        await authClient.getSession()
-      if (
-        sessionError ||
-        sessionData?.session.activeOrganizationId !== selectedOrganizationId
-      ) {
-        setError(
-          "The active organization could not be restored. Please try again."
-        )
-        return
-      }
-
-      continueToDashboard()
-    } catch {
-      setError("The active organization could not be restored. Please try again.")
-    } finally {
+    } catch (authError) {
+      setError(getSafeAuthErrorMessage(authError, {
+        isProduction: process.env.NODE_ENV === "production",
+        localOrigin: LOCAL_AUTH_ORIGIN,
+      }))
       setIsLoading(false)
     }
   }
 
   return (
-    <div className="min-h-screen bg-workspace-bg flex items-center justify-center p-8">
-      <div className="w-full max-w-md rounded-xl border border-soft-grey bg-panel-bg p-6 shadow-xl">
-        <h2 className="mb-4 text-center text-2xl font-bold text-text-primary">
-          Sign in to OEG Office
-        </h2>
+    <main className="min-h-screen bg-workspace-bg flex items-center justify-center p-8">
+      <section className="w-full max-w-md rounded-xl border border-soft-grey bg-panel-bg p-6 shadow-xl">
+        <p className="mb-2 text-center text-sm font-semibold uppercase tracking-wide text-champagne-gold">OEG Office</p>
+        <h1 className="mb-4 text-center text-2xl font-bold text-text-primary">Sign in</h1>
 
         {error && (
-          <div className="mb-4 rounded-lg border border-red-400/20 bg-red-400/10 p-3 text-sm text-red-300">
+          <div className="mb-4 rounded-lg border border-red-400/20 bg-red-400/10 p-3 text-sm text-red-300" role="alert">
             {error}
           </div>
         )}
 
-        {organizations.length > 1 ? (
-          <form onSubmit={handleOrganizationSubmit} className="space-y-4">
-            <div>
-              <label className="mb-2 block text-sm font-medium text-text-secondary">
-                Active organization
-              </label>
-              <select
-                value={selectedOrganizationId}
-                onChange={(event) =>
-                  setSelectedOrganizationId(event.target.value)
-                }
-                required
-                className="w-full rounded-medium border border-soft-grey bg-panel-bg p-3 text-text-primary focus:outline-none focus-border-champagne-gold focus:ring-champagne-gold/20 transition-colors"
-              >
-                {organizations.map((organization) => (
-                  <option key={organization.id} value={organization.id}>
-                    {organization.name}
-                  </option>
-                ))}
-              </select>
-            </div>
-            <button
-              type="submit"
-              disabled={isLoading || !selectedOrganizationId}
-              className={`rounded-medium font-medium transition-colors ${isLoading ? "opacity-50 pointer-events-none" : ""} bg-champagne-gold text-midnight-navy hover:bg-[#B8975E] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-champagne-gold focus-visible:ring-offset-2 px-4 py-2.5 text-sm`}
-            >
-              {isLoading ? "Restoring organization..." : "Continue"}
-            </button>
-          </form>
-        ) : (
-        <form onSubmit={handleSubmit} className="space-y-4">
-          <div>
-            <label className="block text-sm font-medium text-text-secondary mb-2">
-              Email address
-            </label>
-            <input
-              value={email}
-              onChange={(e) => setEmail(e.target.value)}
-              type="email"
-              autoComplete="email"
-              required
-              className="rounded-medium border border-soft-grey bg-transparent p-3 w-full text-text-primary focus:outline-none focus-border-champagne-gold focus:ring-champagne-gold/20 transition-colors"
-              placeholder="name@company.com"
-            />
+        {status && !status.googleOAuthConfigured && (
+          <div className="mb-4 rounded-lg border border-amber-400/20 bg-amber-400/10 p-3 text-sm text-amber-100" role="status">
+            Google sign-in is not configured locally. Add {status.missingVariables.join(" and ")} to the ignored <code>.env.local</code> file, then restart the dev server.
           </div>
-
-          <div>
-            <label className="block text-sm font-medium text-text-secondary mb-2">
-              Password
-            </label>
-            <input
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              type="password"
-              autoComplete="current-password"
-              required
-              className="rounded-medium border border-soft-grey bg-transparent p-3 w-full text-text-primary focus:outline-none focus-border-champagne-gold focus:ring-champagne-gold/20 transition-colors"
-              placeholder="••••••••"
-            />
-          </div>
-
-          <button
-            type="submit"
-            disabled={isLoading}
-            className={`rounded-medium font-medium transition-colors ${isLoading ? "opacity-50 pointer-events-none" : ""} bg-champagne-gold text-midnight-navy hover:bg-[#B8975E] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-champagne-gold focus-visible:ring-offset-2 px-4 py-2.5 text-sm`}
-          >
-            {isLoading ? (
-              <span className="flex items-center gap-2">
-                <svg
-                  className="h-4 w-4 animate-spin"
-                  xmlns="http://www.w3.org/2000/svg"
-                  fill="none"
-                  viewBox="0 0 24 24"
-                >
-                  <circle
-                    className="opacity-25"
-                    cx="12"
-                    cy="12"
-                    r="10"
-                    stroke="currentColor"
-                    strokeWidth="4"
-                  ></circle>
-                  <path
-                    className="opacity-75"
-                    fill="currentColor"
-                    d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"
-                  ></path>
-                </svg>
-                Signing in...
-              </span>
-            ) : (
-              "Sign in"
-            )}
-          </button>
-        </form>
         )}
 
+        <button
+          type="button"
+          onClick={signInWithGoogle}
+          disabled={!status?.googleOAuthConfigured || isLoading}
+          className="flex w-full items-center justify-center gap-3 rounded-medium bg-champagne-gold px-4 py-3 text-sm font-semibold text-midnight-navy transition-colors hover:bg-[#B8975E] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-champagne-gold focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50"
+        >
+          <span aria-hidden="true" className="text-base font-bold">G</span>
+          {isLoading ? "Connecting to Google..." : "Continue with Google"}
+        </button>
+
+        <p className="mt-4 text-center text-xs text-text-muted">
+          Sign in with the existing OEG administrator Google account.
+        </p>
+
         <div className="mt-6 text-center text-xs text-text-muted">
-          <p>
-            Need access?{" "}
-            <Link href="/auth/signup" className="text-champagne-gold hover:underline">
-              View registration information
-            </Link>
-          </p>
+          <Link href="/auth/signup" className="text-champagne-gold hover:underline">
+            Registration information
+          </Link>
         </div>
-      </div>
-    </div>
+      </section>
+    </main>
   )
 }
