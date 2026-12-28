@@ -11,10 +11,11 @@
  *   - Local development (`NODE_ENV !== "production"`): an explicitly supplied,
  *     exact clean-development runtime URL takes precedence; otherwise the
  *     existing staging app URL is used. Operator URLs are never selected.
- *   - Vercel Preview (`VERCEL_ENV === "preview"`): `OEG_STAGING_APP_DATABASE_URL`
- *     only, validated against the staging allow-list. Preview runs with
- *     `NODE_ENV=production`, so this branch is resolved before the production
- *     branch. There is no fallback to `DATABASE_URL` or the broader staging role.
+ *   - Vercel Preview (`VERCEL_ENV === "preview"`): the exact
+ *     `OEG_CLEAN_DEVELOPMENT_APP_DATABASE_URL` only, validated against the
+ *     pinned clean-development endpoint and least-privilege runtime role.
+ *     Preview runs with `NODE_ENV=production`, so this branch is resolved
+ *     before the production branch. There is no fallback to staging or production.
  *   - Production (`NODE_ENV === "production"` and not Preview): `DATABASE_URL`
  *     only. The staging hostnames are rejected, and neither `OEG_STAGING_*`
  *     variable is ever read.
@@ -160,15 +161,17 @@ export function resolveDatabaseUrl(
   env: EnvironmentVariables = process.env,
 ): string | undefined {
   // Vercel Preview also runs with NODE_ENV=production, so Preview must be
-  // resolved first. Preview may only use the least-privilege staging role.
+  // resolved first. It may only use the pinned clean-development database
+  // through its least-privilege runtime role; never fall back to staging or
+  // production when the Preview variable is missing or invalid.
   if (env.VERCEL_ENV === "preview") {
-    const previewUrl = env.OEG_STAGING_APP_DATABASE_URL?.trim();
+    const previewUrl = env.OEG_CLEAN_DEVELOPMENT_APP_DATABASE_URL?.trim();
     if (!previewUrl) {
       throw new Error(
-        "OEG_STAGING_APP_DATABASE_URL is required for a Vercel Preview deployment."
+        "OEG_CLEAN_DEVELOPMENT_APP_DATABASE_URL is required for a Vercel Preview deployment."
       );
     }
-    return parseStagingDatabaseUrl(previewUrl, "OEG_STAGING_APP_DATABASE_URL");
+    return parseCleanDevelopmentDatabaseUrl(previewUrl, "OEG_CLEAN_DEVELOPMENT_APP_DATABASE_URL");
   }
 
   if (env.NODE_ENV === "production") {
