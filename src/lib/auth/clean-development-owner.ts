@@ -4,7 +4,12 @@ import { OEG_OWNER } from "./google-owner-policy.ts";
 type Environment = Record<string, string | undefined>;
 
 export function isCleanDevelopmentOwnerBootstrapEnabled(env: Environment = process.env): boolean {
-  if (env.NODE_ENV === "production" || env.VERCEL_ENV || env.OEG_CLEAN_DEVELOPMENT_OWNER_BOOTSTRAP !== "enabled") return false;
+  // Permit the one-time owner bootstrap in local development or on the
+  // explicitly pinned Vercel Preview deployment. Production deployments
+  // must never bootstrap, even if an operator flag is accidentally present.
+  const isLocalDevelopment = env.NODE_ENV !== "production" && !env.VERCEL_ENV;
+  const isPinnedPreview = env.NODE_ENV === "production" && env.VERCEL_ENV === "preview";
+  if ((!isLocalDevelopment && !isPinnedPreview) || env.OEG_CLEAN_DEVELOPMENT_OWNER_BOOTSTRAP !== "enabled") return false;
   const databaseUrl = env.OEG_CLEAN_DEVELOPMENT_APP_DATABASE_URL?.trim();
   if (!databaseUrl) return false;
   try { parseCleanDevelopmentDatabaseUrl(databaseUrl); return true; } catch { return false; }
