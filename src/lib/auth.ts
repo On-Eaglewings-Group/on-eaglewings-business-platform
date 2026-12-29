@@ -136,11 +136,13 @@ function createAuth(database: NonNullable<typeof db>) {
               // an explicit one-time operator flag. The database hook below
               // rejects every other identity and closes once the org exists.
               disableSignUp: !cleanOwnerBootstrapEnabled,
-              mapProfileToUser(profile: { email?: unknown; email_verified?: unknown }) {
+              mapProfileToUser(profile: { email?: unknown; email_verified?: unknown; name?: unknown }) {
                 if (!isAuthorizedGoogleOwnerProfile(profile)) {
                   throw new Error("Google identity is not authorized for OEG Office.");
                 }
+                const profileName = typeof profile.name === "string" ? profile.name.trim() : "";
                 return {
+                  name: profileName || "OEG Administrator",
                   email: String(profile.email).trim().toLowerCase(),
                   emailVerified: true,
                 };
