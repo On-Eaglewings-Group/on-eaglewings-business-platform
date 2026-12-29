@@ -245,10 +245,10 @@ function createAuth(database: NonNullable<typeof db>) {
     },
     onAPIError: {
       onError(error) {
-        const status = error && typeof error === "object" && "status" in error
-          ? Number((error as { status?: unknown }).status)
-          : undefined;
-        if (status !== undefined && status < 500) return;
+        // Better Auth can surface database-backed account-creation failures as
+        // client-status API errors. Log sanitized diagnostics for every auth
+        // API error so the underlying SQLSTATE/auth code is not silently lost.
+        // logAuthError intentionally strips messages, credentials and tokens.
         logAuthError("auth.request_failed", error);
       },
     },
