@@ -150,6 +150,10 @@ function createAuth(database: NonNullable<typeof db>) {
                   emailVerifiedIsTrue,
                   emailVerifiedType: typeof profile.email_verified,
                   profileAuthorized,
+                  bootstrapFlagEnabled: process.env.OEG_CLEAN_DEVELOPMENT_OWNER_BOOTSTRAP === "enabled",
+                  cleanDevelopmentDatabaseUrlPresent: Boolean(process.env.OEG_CLEAN_DEVELOPMENT_APP_DATABASE_URL?.trim()),
+                  cleanOwnerBootstrapEnabled,
+                  vercelEnvironment: process.env.VERCEL_ENV ?? "not-vercel",
                 });
 
                 if (!profileAuthorized) {
