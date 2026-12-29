@@ -173,15 +173,37 @@ function createAuth(database: NonNullable<typeof db>) {
       user: {
         create: {
           before: async (user) => {
-            if (!isExactCleanOwnerCreation(user, cleanOwnerBootstrapEnabled)) return false;
-            const [existingUsers, existingOrganizations, existingMemberships] = await Promise.all([
-              database.select({ id: authTables.users.id }).from(authTables.users).limit(1),
-              database.select({ id: authTables.organizations.id }).from(authTables.organizations).limit(1),
-              database.select({ id: authTables.members.id }).from(authTables.members).limit(1),
-            ]);
-            return existingUsers.length === 0 && existingOrganizations.length === 0 && existingMemberships.length === 0
-              ? { data: user }
-              : false;
+            const ownerCreationAllowed = isExactCleanOwnerCreation(user, cleanOwnerBootstrapEnabled);
+            if (!ownerCreationAllowed) {
+              // Safe diagnostics only: never emit the email, ID, OAuth profile, or credentials.
+              console.warn("[OEG_AUTH_OWNER_BOOTSTRAP_REJECTED]", {
+                bootstrapEnabled: cleanOwnerBootstrapEnabled,
+                ownerIdMatches: user.id === OEG_OWNER.id,
+                ownerEmailMatches: typeof user.email === "string" && user.email.trim().toLowerCase() === OEG_OWNER.email,
+                emailVerified: user.emailVerified === true,
+              });
+              return false;
+            }
+
+            try {
+              const [existingUsers, existingOrganizations, existingMemberships] = await Promise.all([
+                database.select({ id: authTables.users.id }).from(authTables.users).limit(1),
+                database.select({ id: authTables.organizations.id }).from(authTables.organizations).limit(1),
+                database.select({ id: authTables.members.id }).from(authTables.members).limit(1),
+              ]);
+              if (existingUsers.length || existingOrganizations.length || existingMemberships.length) {
+                console.warn("[OEG_AUTH_OWNER_BOOTSTRAP_NOT_EMPTY]", {
+                  usersPresent: existingUsers.length > 0,
+                  organizationsPresent: existingOrganizations.length > 0,
+                  membershipsPresent: existingMemberships.length > 0,
+                });
+                return false;
+              }
+              return { data: user };
+            } catch (error) {
+              logAuthError("auth.owner_bootstrap_check_failed", error);
+              throw error;
+            }
           },
         },
       },
