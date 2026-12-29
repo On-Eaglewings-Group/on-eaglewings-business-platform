@@ -137,7 +137,28 @@ function createAuth(database: NonNullable<typeof db>) {
               // rejects every other identity and closes once the org exists.
               disableSignUp: !cleanOwnerBootstrapEnabled,
               mapProfileToUser(profile: { email?: unknown; email_verified?: unknown; name?: unknown }) {
-                if (!isAuthorizedGoogleOwnerProfile(profile)) {
+                const ownerEmailMatches =
+                  typeof profile.email === "string" &&
+                  profile.email.trim().toLowerCase() === OEG_OWNER.email;
+                const emailVerifiedIsTrue = profile.email_verified === true;
+                const profileAuthorized = isAuthorizedGoogleOwnerProfile(profile);
+
+                // Safe, temporary diagnostics: never log raw profile fields or credentials.
+                console.info("[OEG_GOOGLE_PROFILE_CHECK]", {
+                  emailPresent: typeof profile.email === "string" && profile.email.trim().length > 0,
+                  ownerEmailMatches,
+                  emailVerifiedIsTrue,
+                  emailVerifiedType: typeof profile.email_verified,
+                  profileAuthorized,
+                });
+
+                if (!profileAuthorized) {
+                  console.warn("[OEG_GOOGLE_PROFILE_REJECTED]", {
+                    emailPresent: typeof profile.email === "string" && profile.email.trim().length > 0,
+                    ownerEmailMatches,
+                    emailVerifiedIsTrue,
+                    emailVerifiedType: typeof profile.email_verified,
+                  });
                   throw new Error("Google identity is not authorized for OEG Office.");
                 }
                 const profileName = typeof profile.name === "string" ? profile.name.trim() : "";
