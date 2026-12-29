@@ -216,7 +216,11 @@ function createAuth(database: NonNullable<typeof db>) {
       nextCookies(),
     ],
     advanced: {
-      generateId: ({ model }: { model: string }) => model === "user" ? OEG_OWNER.id : randomUUID(),
+      database: {
+        // Better Auth 1.7 reads custom ID generation from advanced.database.
+        // Keep the fixed owner ID aligned with the clean-development bootstrap guard.
+        generateId: ({ model }: { model: string }) => model === "user" ? OEG_OWNER.id : randomUUID(),
+      },
       cookiePrefix: "oeg",
       useSecureCookies:
         process.env.NODE_ENV === "production" ||
