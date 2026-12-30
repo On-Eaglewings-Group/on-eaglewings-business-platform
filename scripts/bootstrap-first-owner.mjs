@@ -10,7 +10,7 @@ import { betterAuth } from "better-auth";
 import { drizzleAdapter } from "@better-auth/drizzle-adapter";
 import { organization } from "better-auth/plugins";
 import { authTables } from "../src/db/auth-schema.ts";
-import { OEG_OWNER } from "../src/lib/auth/google-owner-policy.ts";
+import { OEG_OWNER } from "../src/lib/auth/owner-identity.ts";
 
 const STAGING_HOSTNAMES = new Set([
   "ep-solitary-dew-bhcvubip.c-10.eu-central-1.aws.neon.tech",

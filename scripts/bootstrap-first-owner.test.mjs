@@ -14,7 +14,7 @@ import {
   withBootstrapAdvisoryLock,
 } from "./bootstrap-first-owner.mjs";
 import { authTables } from "../src/db/auth-schema.ts";
-import { OEG_OWNER } from "../src/lib/auth/google-owner-policy.ts";
+import { OEG_OWNER } from "../src/lib/auth/owner-identity.ts";
 
 const stagingUrl =
   "postgresql://test:test@ep-solitary-dew-bhcvubip.c-10.eu-central-1.aws.neon.tech/neondb?sslmode=require";
@@ -156,7 +156,7 @@ test("accepts only the approved staging endpoint and database", () => {
   );
 });
 
-test("bootstrap fixes the owner ID to the Google authorization identity", () => {
+test("bootstrap fixes the owner account to the preserved OEG identity", () => {
   assert.equal(generateBootstrapId({ model: "user" }), OEG_OWNER.id);
   for (const model of ["session", "account", "organization", "member"]) {
     assert.match(generateBootstrapId({ model }), /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i);

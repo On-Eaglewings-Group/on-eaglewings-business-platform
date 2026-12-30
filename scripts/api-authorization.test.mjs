@@ -18,6 +18,9 @@ const PUBLIC_ROUTES = new Set([
   path.join(apiRoot, "public", "enquiries", "route.ts"),
   path.join(apiRoot, "auth", "config", "route.ts"),
 ]);
+const INVITATION_ROUTES = new Set([
+  path.join(apiRoot, "invitations", "accept", "route.ts"),
+]);
 async function collectRouteFiles(dir) {
   const entries = await readdir(dir, { withFileTypes: true });
   const files = [];
@@ -36,7 +39,7 @@ const applicationRoutes = (await collectRouteFiles(apiRoot)).filter(
   (file) => !AUTH_BYPASS.has(file),
 );
 const protectedRouteFiles = applicationRoutes.filter(
-  (file) => !PUBLIC_ROUTES.has(file),
+  (file) => !PUBLIC_ROUTES.has(file) && !INVITATION_ROUTES.has(file),
 );
 
 const MUTATING = ["POST", "PUT", "PATCH", "DELETE"];
@@ -61,6 +64,27 @@ test("every protected API route enforces a server-side identity check", async ()
   }
 });
 
+test("the anonymous invitation route is same-origin and authorizes only a locked pending invitation", async () => {
+  const file = path.join(apiRoot, "invitations", "accept", "route.ts");
+  const source = await readFile(file, "utf8");
+  assert.match(source, /requireSameOrigin\(request\)/);
+  assert.match(source, /\.for\("update"\)/);
+  assert.match(source, /validateInvitationAcceptance/);
+  assert.match(source, /organization\/accept-invitation/);
+  assert.match(source, /db\.transaction/);
+  assert.doesNotMatch(source, /readEnumField\(body,\s*["']role/);
+});
+
+test("accepting an invitation for an existing account requires its matching Better Auth session", async () => {
+  const file = path.join(apiRoot, "invitations", "accept-existing", "route.ts");
+  const source = await readFile(file, "utf8");
+  assert.match(source, /requireSameOrigin\(request\)/);
+  assert.match(source, /auth\.api\.getSession/);
+  assert.match(source, /session\.user\.email\.trim\(\)\.toLowerCase\(\) !== invitation\.email/);
+  assert.match(source, /organization\?\.slug !== OEG_OWNER\.organizationSlug/);
+  assert.match(source, /auth\.api\.acceptInvitation/);
+});
+
 test("the public enquiry route is explicitly anonymous and keeps its controls", async () => {
   assert.equal(
     applicationRoutes.filter((file) => file === path.join(apiRoot, "public", "enquiries", "route.ts")).length,
@@ -80,12 +104,12 @@ test("the public enquiry route is explicitly anonymous and keeps its controls", 
   assert.match(source, /pg_advisory_xact_lock/);
 });
 
-test("public auth configuration reports only Google OAuth readiness fields", async () => {
+test("public auth configuration reports email/password readiness without credentials", async () => {
   const file = path.join(apiRoot, "auth", "config", "route.ts");
   assert.ok(applicationRoutes.includes(file));
   const source = await readFile(file, "utf8");
-  assert.match(source, /googleOAuthConfigured/);
-  assert.match(source, /missingVariables/);
+  assert.match(source, /emailAndPasswordEnabled/);
+  assert.match(source, /publicRegistrationEnabled/);
   assert.doesNotMatch(source, /clientSecret|clientId|process\.env\.GOOGLE_/);
 });
 

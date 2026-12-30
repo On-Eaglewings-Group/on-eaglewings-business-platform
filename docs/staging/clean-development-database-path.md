@@ -18,9 +18,8 @@ The application URL and operator URL are separate local-only variables:
 
 - `OEG_CLEAN_DEVELOPMENT_APP_DATABASE_URL`: local runtime as `oeg_office_dev_app`.
 - `OEG_CLEAN_DEVELOPMENT_OPERATOR_DATABASE_URL`: one-time initialization operator as `neondb_owner`; never selected by the application.
-- `OEG_CLEAN_DEVELOPMENT_OWNER_BOOTSTRAP=enabled`: explicit local-only switch for the fixed Google owner setup. Omit/clear after initial setup; the code also refuses new user creation once the OEG organization exists.
 
-Both URLs must use the pinned direct hostname and database and `sslmode=verify-full&channel_binding=require`. The password/URL remains in ignored `.env.local`; these values must never be printed or committed. The existing Google client ID/secret and Better Auth secret remain unchanged.
+Both URLs must use the pinned direct hostname and database and `sslmode=verify-full&channel_binding=require`. The password/URL remains in ignored `.env.local`; these values must never be printed or committed. Google credentials are not required by the current email/password flow.
 
 After independently confirming the exact target in Neon Console, the read-only preflight command is:
 
@@ -44,9 +43,17 @@ The clean target's designated role name is `oeg_office_dev_app`. Its actual exis
 
 FORCE RLS ensures the runtime role is subject to policies even if it later owns a table; the planned role must not own tables and must not BYPASSRLS. The application sets `app.current_organization_id` transaction-locally only after Better Auth membership checks. As with PostgreSQL custom GUC policies generally, a holder of the runtime credential can set a different GUC using arbitrary SQL, so the application authorization boundary still includes protection of that credential and the server-side tenant-context code; RLS is defense in depth, not proof against a compromised app process.
 
-## Google-first owner provisioning
+## Invitation-only email/password authentication
 
-With the exact local flag enabled, Better Auth permits creation only when Google returns the verified fixed OEG owner email, the generated user ID is the existing `OEG_OWNER.id`, the clean runtime URL is valid, and `oeg-office` organization has not already been created. Password signup remains disabled. After Google returns to the OAuth completion page, a same-origin authenticated POST calls Better Auth's organization API. It creates the organization once and relies on Better Auth to create the owner membership. It accepts an existing organization only if it has exactly the single fixed owner membership; it refuses partial or mixed states. Once the organization exists the auth user-create hook closes this onboarding path. No direct password-hash or membership SQL is used. A local sign-in still requires Google OAuth to have a registered callback `http://localhost:3000/api/auth/callback/google` and valid existing OAuth configuration.
+Google OAuth is not required by the application. The public Better Auth
+instance enables email/password sign-in and disables signup. The fixed owner
+uses the private clean-development bootstrap or recovery commands documented
+in [`invitation-only-authentication.md`](./invitation-only-authentication.md).
+New collaborators can only be created through an administrator's pending,
+email-bound, expiring Better Auth invitation. The private signup-enabled
+Better Auth instance is invoked only after the route locks and validates that
+invitation, then accepts it through Better Auth in the same transaction. No
+role, organization or password hash is accepted from client input.
 
 ## Local cutover and rollback
 

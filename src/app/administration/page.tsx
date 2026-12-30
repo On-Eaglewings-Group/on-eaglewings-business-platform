@@ -14,7 +14,7 @@ import {
   SelectField,
 } from "@/components/modules/demo-ui";
 import { formatDate } from "@/lib/utils";
-import { createInvitationSignInPath } from "@/lib/auth/invitation-link";
+import { createInvitationAcceptancePath } from "@/lib/auth/invitation-link";
 
 type MemberRole = "owner" | "admin" | "member";
 
@@ -178,7 +178,7 @@ export default function AdministrationPage() {
         throw new Error("The invitation was created, but its sign-in link is unavailable.");
       }
       const invitationId = payload.invitation.id;
-      const signInPath = createInvitationSignInPath(invitationId);
+      const signInPath = createInvitationAcceptancePath(invitationId);
       setInvitationShare({
         email: inviteDraft.email,
         invitationId,
@@ -263,7 +263,7 @@ export default function AdministrationPage() {
           <div>
             <h2 className="font-semibold text-text-primary">Invitation created for {invitationShare.email}</h2>
             <p className="mt-1 text-sm text-text-secondary">
-              No invitation email is configured. Share this link out of band only with the invited email address, and ask them to sign in with that same email. The recipient must already have an OEG Office account; public registration remains disabled.
+              No invitation email is configured. Share this private, expiring link only with the invited email address. The recipient can set up an account for that email; public registration remains disabled.
             </p>
           </div>
           <a
@@ -424,7 +424,7 @@ export default function AdministrationPage() {
                           email: inv.email,
                           invitationId: inv.id,
                           href: new URL(
-                            createInvitationSignInPath(inv.id),
+                            createInvitationAcceptancePath(inv.id),
                             window.location.origin,
                           ).toString(),
                         })}

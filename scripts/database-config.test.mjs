@@ -57,21 +57,22 @@ test("local development fails closed when neither staging URL is set", () => {
 });
 
 // ---------------------------------------------------------------------------
-// Vercel Preview (VERCEL_ENV === "preview", NODE_ENV === "production")
+// Vercel Preview uses the pinned clean-development runtime URL.
 // ---------------------------------------------------------------------------
 
-test("Vercel Preview selects only the staging application role", () => {
+test("Vercel Preview selects only the clean-development application role", () => {
   const resolved = resolveDatabaseUrl({
     NODE_ENV: "production",
     VERCEL_ENV: "preview",
     OEG_STAGING_APP_DATABASE_URL: stagingAppUrl,
     OEG_STAGING_DATABASE_URL: stagingOwnerUrl,
     DATABASE_URL: productionUrl,
+    OEG_CLEAN_DEVELOPMENT_APP_DATABASE_URL: cleanAppUrl,
   });
-  assert.equal(resolved, stagingAppUrl);
+  assert.equal(resolved, cleanAppUrl);
 });
 
-test("Vercel Preview rejects a missing staging application URL (no broader-role fallback)", () => {
+test("Vercel Preview rejects a missing clean-development application URL (no fallback)", () => {
   assert.throws(
     () =>
       resolveDatabaseUrl({
@@ -79,7 +80,7 @@ test("Vercel Preview rejects a missing staging application URL (no broader-role 
         VERCEL_ENV: "preview",
         OEG_STAGING_DATABASE_URL: stagingOwnerUrl,
       }),
-    /OEG_STAGING_APP_DATABASE_URL is required/,
+    /OEG_CLEAN_DEVELOPMENT_APP_DATABASE_URL is required/,
   );
 });
 
@@ -89,9 +90,9 @@ test("Vercel Preview rejects an invalid hostname", () => {
       resolveDatabaseUrl({
         NODE_ENV: "production",
         VERCEL_ENV: "preview",
-        OEG_STAGING_APP_DATABASE_URL: invalidHostUrl,
+        OEG_CLEAN_DEVELOPMENT_APP_DATABASE_URL: cleanAppUrl.replace(CLEAN_HOST, "not-the-clean-host.example"),
       }),
-    /approved Neon staging hostname/,
+    /exact clean-development endpoint/,
   );
 });
 
@@ -122,18 +123,18 @@ test("only the verified rehearsal endpoint is accepted for staging", () => {
 
 test("Vercel Preview rejects a missing or invalid TLS requirement", () => {
   for (const url of [
-    `postgresql://oeg_app:synthetic@${STAGING_HOST}/neondb`,
-    `postgresql://oeg_app:synthetic@${STAGING_HOST}/neondb?sslmode=require`,
-    `postgresql://oeg_app:synthetic@${STAGING_HOST}/neondb?sslmode=verify-full&sslmode=verify-full`,
+    cleanAppUrl.replace("?sslmode=verify-full&channel_binding=require", ""),
+    cleanAppUrl.replace("sslmode=verify-full", "sslmode=require"),
+    `${cleanAppUrl}&sslmode=verify-full`,
   ]) {
     assert.throws(
       () =>
         resolveDatabaseUrl({
           NODE_ENV: "production",
           VERCEL_ENV: "preview",
-          OEG_STAGING_APP_DATABASE_URL: url,
+          OEG_CLEAN_DEVELOPMENT_APP_DATABASE_URL: url,
         }),
-      /sslmode=verify-full/,
+      /exact clean-development endpoint/,
     );
   }
 });
@@ -144,9 +145,9 @@ test("Vercel Preview rejects the wrong database path", () => {
       resolveDatabaseUrl({
         NODE_ENV: "production",
         VERCEL_ENV: "preview",
-        OEG_STAGING_APP_DATABASE_URL: `postgresql://oeg_app:synthetic@${STAGING_HOST}/other?sslmode=require`,
+        OEG_CLEAN_DEVELOPMENT_APP_DATABASE_URL: cleanAppUrl.replace("/oeg_office_dev?", "/other?"),
       }),
-    /neondb database/,
+    /exact clean-development endpoint/,
   );
 });
 
@@ -158,7 +159,7 @@ test("Vercel Preview never falls back to DATABASE_URL", () => {
       VERCEL_ENV: "preview",
       DATABASE_URL: productionUrl,
     });
-  }, /OEG_STAGING_APP_DATABASE_URL is required/);
+  }, /OEG_CLEAN_DEVELOPMENT_APP_DATABASE_URL is required/);
   assert.equal(resolved, undefined);
 });
 
@@ -262,6 +263,7 @@ test("resolveDatabaseUrl defaults to process.env and tests restore process state
     "DATABASE_URL",
     "OEG_STAGING_APP_DATABASE_URL",
     "OEG_STAGING_DATABASE_URL",
+    "OEG_CLEAN_DEVELOPMENT_APP_DATABASE_URL",
   ];
   const original = Object.fromEntries(keys.map((key) => [key, process.env[key]]));
 
@@ -270,9 +272,10 @@ test("resolveDatabaseUrl defaults to process.env and tests restore process state
     process.env.VERCEL_ENV = "preview";
     process.env.DATABASE_URL = productionUrl;
     process.env.OEG_STAGING_APP_DATABASE_URL = stagingAppUrl;
+    process.env.OEG_CLEAN_DEVELOPMENT_APP_DATABASE_URL = cleanAppUrl;
     delete process.env.OEG_STAGING_DATABASE_URL;
 
-    assert.equal(resolveDatabaseUrl(), stagingAppUrl);
+    assert.equal(resolveDatabaseUrl(), cleanAppUrl);
   } finally {
     for (const key of keys) {
       const value = original[key];
@@ -308,9 +311,9 @@ test("clean development is independently pinned to the exact database, endpoint 
   ]) assert.throws(() => parseCleanDevelopmentDatabaseUrl(url), /exact clean-development endpoint/);
 });
 
-test("local clean target takes precedence only when explicitly configured and Preview ignores it", () => {
+test("local clean target takes precedence and Preview rejects any staging fallback", () => {
   assert.equal(resolveDatabaseUrl({ NODE_ENV: "development", OEG_CLEAN_DEVELOPMENT_APP_DATABASE_URL: cleanAppUrl }), cleanAppUrl);
   assert.throws(() => resolveDatabaseUrl({ NODE_ENV: "development", OEG_CLEAN_DEVELOPMENT_APP_DATABASE_URL: cleanAppUrl.replace(CLEAN_HOST, STAGING_HOST), OEG_STAGING_APP_DATABASE_URL: stagingAppUrl }), /exact clean-development/);
-  assert.equal(resolveDatabaseUrl({ NODE_ENV: "production", VERCEL_ENV: "preview", OEG_CLEAN_DEVELOPMENT_APP_DATABASE_URL: cleanAppUrl, OEG_STAGING_APP_DATABASE_URL: stagingAppUrl }), stagingAppUrl);
+  assert.equal(resolveDatabaseUrl({ NODE_ENV: "production", VERCEL_ENV: "preview", OEG_CLEAN_DEVELOPMENT_APP_DATABASE_URL: cleanAppUrl, OEG_STAGING_APP_DATABASE_URL: stagingAppUrl }), cleanAppUrl);
   assert.throws(() => resolveDatabaseUrl({ NODE_ENV: "production", DATABASE_URL: cleanAppUrl }), /development or staging endpoint/);
 });

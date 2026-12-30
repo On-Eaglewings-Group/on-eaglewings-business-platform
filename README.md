@@ -19,23 +19,30 @@ Copy-Item .env.example .env.local
 npm run dev
 ```
 
-Set `OEG_STAGING_APP_DATABASE_URL` and `BETTER_AUTH_SECRET` in the untracked
-`.env.local` file before starting the application. Local application runtime
-and Vercel Preview both require the least-privilege app-role URL. The broader
-`OEG_STAGING_DATABASE_URL` is reserved for explicitly approved operator tools
-and Drizzle commands; the app never falls back to it.
-Non-production code refuses to use `DATABASE_URL`; only the approved staging
-database is accepted. Do not put production credentials in local files. The
-canonical sign-in origin is `http://localhost:3000`; do not use `127.0.0.1` or
-a different port.
+Set `OEG_CLEAN_DEVELOPMENT_APP_DATABASE_URL` and `BETTER_AUTH_SECRET` in the
+untracked `.env.local` file before starting the application. Local application
+runtime and Vercel Preview both require the least-privilege app-role URL. The
+broader operator URL is never selected by application runtime.
+Non-production code refuses to use `DATABASE_URL`; the pinned clean-development
+runtime URL is preferred and the inherited rehearsal runtime URL remains only
+an explicit staging fallback. Do not put production credentials in local
+files. The canonical sign-in origin is `http://localhost:3000`; do not use
+`127.0.0.1` or a different port.
 
-Public registration is disabled. Authentication requires an existing user and
-an active organization membership. Every organization-scoped API independently
-verifies both, plus the caller's role, before reading or writing data.
+Authentication uses Better Auth email/password sign-in. Public registration is
+disabled. New users can only be created by the private, same-origin invitation
+acceptance route after an administrator-created invitation is checked for its
+stored email, pending status, expiry, organization and database-assigned role.
+Every organization-scoped API independently verifies membership and role before
+reading or writing data.
 
-The first organization owner is created only by the staging-only bootstrap
-command; see [`scripts/`](./scripts) and
-[tenant data access and staging safeguards](./docs/security/tenant-data-access.md).
+The fixed OEG owner is established or recovered only through local,
+clean-development Better Auth commands: `npm run auth:bootstrap-clean-owner`
+for a verified empty auth state, or `npm run auth:recover-clean-owner-password`
+for the exact existing owner and owner membership. Both require explicit
+confirmation flags and the pinned clean-development runtime database. They do
+not use the old rehearsal connection. See
+[`docs/staging/invitation-only-authentication.md`](./docs/staging/invitation-only-authentication.md).
 
 ## Checks
 

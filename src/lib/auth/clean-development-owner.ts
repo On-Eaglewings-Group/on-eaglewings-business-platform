@@ -1,24 +1,58 @@
 import { CLEAN_DEVELOPMENT_TARGET, parseCleanDevelopmentDatabaseUrl } from "../db/database-url.ts";
-import { OEG_OWNER } from "./google-owner-policy.ts";
+import { OEG_OWNER } from "./owner-identity.ts";
 
 type Environment = Record<string, string | undefined>;
 
-export function isCleanDevelopmentOwnerBootstrapEnabled(env: Environment = process.env): boolean {
-  // Permit the one-time owner bootstrap in local development or on the
-  // explicitly pinned Vercel Preview deployment. Production deployments
-  // must never bootstrap, even if an operator flag is accidentally present.
-  const isLocalDevelopment = env.NODE_ENV !== "production" && !env.VERCEL_ENV;
-  const isPinnedPreview = env.NODE_ENV === "production" && env.VERCEL_ENV === "preview";
-  if ((!isLocalDevelopment && !isPinnedPreview) || env.OEG_CLEAN_DEVELOPMENT_OWNER_BOOTSTRAP !== "enabled") return false;
-  const databaseUrl = env.OEG_CLEAN_DEVELOPMENT_APP_DATABASE_URL?.trim();
-  if (!databaseUrl) return false;
-  try { parseCleanDevelopmentDatabaseUrl(databaseUrl); return true; } catch { return false; }
+function requireLocalCleanDevelopment(env: Environment) {
+  if (env.NODE_ENV === "production" || env.VERCEL_ENV) {
+    throw new Error("Clean-development owner tools run only from a local non-production process.");
+  }
+  const value = env.OEG_CLEAN_DEVELOPMENT_APP_DATABASE_URL?.trim();
+  if (!value) throw new Error("OEG_CLEAN_DEVELOPMENT_APP_DATABASE_URL is required.");
+  parseCleanDevelopmentDatabaseUrl(value);
+  return value;
 }
 
-export function isExactCleanOwnerCreation(user: { id?: unknown; email?: unknown; emailVerified?: unknown }, enabled: boolean): boolean {
-  return enabled && user.id === OEG_OWNER.id && typeof user.email === "string" &&
-    user.email.trim().toLowerCase() === OEG_OWNER.email && user.emailVerified === true &&
-    CLEAN_DEVELOPMENT_TARGET.runtimeRole === "oeg_office_dev_app";
+function exactFlags(args: string[], expected: string[], env: Environment) {
+  requireLocalCleanDevelopment(env);
+  if (args.length !== expected.length || !expected.every((flag) => args.includes(flag))) {
+    throw new Error("The exact clean-development confirmation flags are required.");
+  }
+}
+
+export function assertCleanOwnerBootstrapInvocation(args: string[], env: Environment = process.env): string {
+  const value = requireLocalCleanDevelopment(env);
+  exactFlags(args, ["--confirm-clean-development-owner", "--environment=clean-development"], env);
+  return value;
+}
+
+export function assertCleanOwnerRecoveryInvocation(args: string[], env: Environment = process.env): string {
+  const value = requireLocalCleanDevelopment(env);
+  exactFlags(args, ["--confirm-clean-development-owner-recovery", "--environment=clean-development"], env);
+  return value;
+}
+
+export function assertCleanOwnerBootstrapState(state: Record<string, number>) {
+  for (const table of ["users", "accounts", "sessions", "verifications", "organizations", "members", "invitations"]) {
+    if (state[table] !== 0) throw new Error(`Clean owner bootstrap requires an empty auth.${table} table.`);
+  }
+  // rate_limits may contain harmless Better Auth request counters and is not
+  // owner, organization, credential, or invitation state.
+  return true;
+}
+
+export function assertExistingCleanOwner(state: {
+  users: Array<{ id: string; email: string }>;
+  organizations: Array<{ id: string; slug: string }>;
+  memberships: Array<{ userId: string; organizationId: string; role: string }>;
+}) {
+  if (state.users.length !== 1 || state.users[0].id !== OEG_OWNER.id || state.users[0].email.trim().toLowerCase() !== OEG_OWNER.email ||
+      state.organizations.length !== 1 || state.organizations[0].slug !== OEG_OWNER.organizationSlug ||
+      state.memberships.length !== 1 || state.memberships[0].userId !== OEG_OWNER.id ||
+      state.memberships[0].organizationId !== state.organizations[0].id || state.memberships[0].role !== "owner") {
+    throw new Error("Owner recovery requires the exact existing OEG owner and owner membership.");
+  }
+  return true;
 }
 
 export function cleanOwnerOrganizationState(
@@ -31,3 +65,5 @@ export function cleanOwnerOrganizationState(
       memberships[0].userId === OEG_OWNER.id && memberships[0].role === "owner") return "ready";
   throw new Error("The clean OEG owner organization state is not safe to adopt.");
 }
+
+export const cleanOwnerTarget = CLEAN_DEVELOPMENT_TARGET;

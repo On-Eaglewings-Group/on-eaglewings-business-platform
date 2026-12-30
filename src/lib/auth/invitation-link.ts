@@ -16,6 +16,15 @@ export function createInvitationSignInPath(invitationId: string): string {
   return `/auth/signin?${query.toString()}`;
 }
 
+export function createInvitationAcceptancePath(invitationId: string): string {
+  if (!isValidInvitationId(invitationId)) {
+    throw new TypeError("Invitation ID is invalid.");
+  }
+
+  const query = new URLSearchParams({ invitationId });
+  return `/auth/accept-invitation?${query.toString()}`;
+}
+
 export function readInvitationId(search: string): {
   present: boolean;
   invitationId: string | null;

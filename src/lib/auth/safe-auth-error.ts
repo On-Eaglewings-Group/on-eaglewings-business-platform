@@ -33,7 +33,11 @@ export function getSafeAuthErrorMessage(
   }
 
   if (error instanceof TypeError) {
-    return "The sign-in service could not be reached. Confirm the application is running and retry.";
+    const message = error.message;
+    if (/failed to fetch|fetch failed|networkerror|load failed|err_network/i.test(message)) {
+      return "The sign-in service could not be reached. Confirm the application is running and retry.";
+    }
+    return "The sign-in request failed unexpectedly. Please retry or contact your administrator.";
   }
 
   return "The sign-in flow stopped unexpectedly. Check the browser network request and server log for auth.request_failed.";

@@ -4,8 +4,8 @@ import { authConfigStatus } from "@/lib/auth";
 export function GET() {
   return NextResponse.json(
     {
-      googleOAuthConfigured: authConfigStatus.googleOAuth.configured,
-      missingVariables: authConfigStatus.googleOAuth.missingVariables,
+      emailAndPasswordEnabled: authConfigStatus.emailAndPasswordEnabled,
+      publicRegistrationEnabled: authConfigStatus.publicRegistrationEnabled,
     },
     { headers: { "Cache-Control": "no-store" } },
   );
