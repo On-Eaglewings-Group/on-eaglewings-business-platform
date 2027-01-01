@@ -8,8 +8,9 @@ export default function SignUpPage() {
           Registration is unavailable
         </h2>
         <p className="mb-6 text-center text-sm text-text-secondary">
-          Public registration is disabled while invitation-based onboarding is
-          prepared. Contact an OEG Office administrator for access.
+          Public registration is disabled. OEG Office accounts are approved by
+          an administrator and sign in with the invited Google email address.
+          Contact an administrator if you need access.
         </p>
         <div className="text-center text-sm">
           <Link

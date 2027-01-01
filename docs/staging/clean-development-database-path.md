@@ -19,7 +19,7 @@ The application URL and operator URL are separate local-only variables:
 - `OEG_CLEAN_DEVELOPMENT_APP_DATABASE_URL`: local runtime as `oeg_office_dev_app`.
 - `OEG_CLEAN_DEVELOPMENT_OPERATOR_DATABASE_URL`: one-time initialization operator as `neondb_owner`; never selected by the application.
 
-Both URLs must use the pinned direct hostname and database and `sslmode=verify-full&channel_binding=require`. The password/URL remains in ignored `.env.local`; these values must never be printed or committed. Google credentials are not required by the current email/password flow.
+Both URLs must use the pinned direct hostname and database and `sslmode=verify-full&channel_binding=require`. The password/URL remains in ignored `.env.local`; these values must never be printed or committed. Google client credentials are required for application sign-in but are unrelated to database URL setup.
 
 After independently confirming the exact target in Neon Console, the read-only preflight command is:
 
@@ -43,17 +43,17 @@ The clean target's designated role name is `oeg_office_dev_app`. Its actual exis
 
 FORCE RLS ensures the runtime role is subject to policies even if it later owns a table; the planned role must not own tables and must not BYPASSRLS. The application sets `app.current_organization_id` transaction-locally only after Better Auth membership checks. As with PostgreSQL custom GUC policies generally, a holder of the runtime credential can set a different GUC using arbitrary SQL, so the application authorization boundary still includes protection of that credential and the server-side tenant-context code; RLS is defense in depth, not proof against a compromised app process.
 
-## Invitation-only email/password authentication
+## Invitation-only Google authentication
 
-Google OAuth is not required by the application. The public Better Auth
-instance enables email/password sign-in and disables signup. The fixed owner
-uses the private clean-development bootstrap or recovery commands documented
-in [`invitation-only-authentication.md`](./invitation-only-authentication.md).
-New collaborators can only be created through an administrator's pending,
-email-bound, expiring Better Auth invitation. The private signup-enabled
-Better Auth instance is invoked only after the route locks and validates that
-invitation, then accepts it through Better Auth in the same transaction. No
-role, organization or password hash is accepted from client input.
+Google OAuth is the application sign-in method. Better Auth's server-side
+identity hook requires Google's verified exact email and the existing OEG owner
+ID/owner membership, an existing OEG member, or a pending, unexpired
+administrator invitation for that email. OAuth-created users are rejected
+unless the invitation is valid. They return to the session-bound invitation
+acceptance flow, which checks the same email and lets Better Auth consume the
+stored role. The fixed owner uses the private clean-development bootstrap and
+then links the exact verified Google identity; details are in
+[`invitation-only-authentication.md`](./invitation-only-authentication.md).
 
 ## Local cutover and rollback
 

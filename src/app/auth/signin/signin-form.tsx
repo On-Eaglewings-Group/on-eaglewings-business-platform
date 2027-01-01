@@ -1,45 +1,23 @@
-"use client"
-
-import { useState } from "react"
-import type { FormEvent } from "react"
 import Link from "next/link"
-import { useRouter } from "next/navigation"
-import { authClient, LOCAL_AUTH_ORIGIN } from "@/lib/auth-client"
-import { getSafeAuthErrorMessage } from "@/lib/auth/safe-auth-error"
+import GoogleSignInButton from "./google-sign-in-button"
 
 type InvitationState = { present: boolean; invitationId: string | null }
 
-export default function SignInForm({ invitation, errorCode }: { invitation: InvitationState; errorCode: string | null }) {
-  const router = useRouter()
-  const [email, setEmail] = useState("")
-  const [password, setPassword] = useState("")
-  const [isLoading, setIsLoading] = useState(false)
-  const [error, setError] = useState<string | null>(() => errorCode === "organization_not_available"
-    ? "Your account does not have OEG Office access. Contact an administrator."
-    : errorCode ? "Sign-in could not be completed. Check your email and password, then try again." : null)
+const oauthErrorMessages: Record<string, string> = {
+  oeg_access_required: "This Google account does not have OEG Office access. Use an invited account or contact an administrator.",
+  invalid_invitation: "This invitation is invalid or has already been used. Ask the administrator for a new link.",
+  expired_invitation: "This invitation has expired. Ask the administrator for a new link.",
+  email_mismatch: "The Google account must use the exact email address named in the invitation.",
+  state_mismatch: "The Google sign-in could not be verified. Start again from this page.",
+  access_denied: "Google sign-in was canceled. You can try again.",
+  oauth_failed: "Google sign-in could not be completed. Try again or contact an administrator.",
+}
 
-  async function submit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault()
-    if (isLoading) return
-    setError(null)
-    setIsLoading(true)
-    try {
-      const { error: signInError } = await authClient.signIn.email({ email: email.trim(), password })
-      if (signInError) {
-        setError(getSafeAuthErrorMessage(signInError, { isProduction: process.env.NODE_ENV === "production", localOrigin: LOCAL_AUTH_ORIGIN }))
-        return
-      }
-      const callbackURL = invitation.present && invitation.invitationId
-        ? `/auth/complete?invitationId=${encodeURIComponent(invitation.invitationId)}`
-        : "/auth/complete"
-      router.replace(callbackURL)
-      router.refresh()
-    } catch (authError) {
-      setError(getSafeAuthErrorMessage(authError, { isProduction: process.env.NODE_ENV === "production", localOrigin: LOCAL_AUTH_ORIGIN }))
-    } finally {
-      setIsLoading(false)
-    }
-  }
+export default function SignInForm({ invitation, errorCode }: { invitation: InvitationState; errorCode: string | null }) {
+  const error = errorCode ? oauthErrorMessages[errorCode] ?? "Google sign-in could not be completed. Try again or contact an administrator." : null
+  const callbackURL = invitation.present && invitation.invitationId
+    ? `/auth/complete?invitationId=${encodeURIComponent(invitation.invitationId)}`
+    : "/auth/complete"
 
   return (
     <main className="flex min-h-screen items-center justify-center bg-workspace-bg p-8">
@@ -47,19 +25,11 @@ export default function SignInForm({ invitation, errorCode }: { invitation: Invi
         <p className="mb-2 text-center text-sm font-semibold uppercase tracking-wide text-champagne-gold">OEG Office</p>
         <h1 className="mb-4 text-center text-2xl font-bold text-text-primary">Sign in</h1>
         {invitation.present && !invitation.invitationId && <p className="mb-4 rounded-lg border border-red-400/20 bg-red-400/10 p-3 text-sm text-red-300" role="alert">This invitation link is invalid. Ask the administrator to issue a new invitation.</p>}
-        {error && <div className="mb-4 rounded-lg border border-red-400/20 bg-red-400/10 p-3 text-sm text-red-300" role="alert">{error}</div>}
-        <form className="space-y-4" onSubmit={submit}>
-          <label className="block text-sm text-text-secondary">Email
-            <input autoComplete="username" className="mt-1 w-full rounded-lg border border-soft-grey bg-charcoal/30 px-3 py-2 text-text-primary" name="email" onChange={(event) => setEmail(event.target.value)} required type="email" value={email} />
-          </label>
-          <label className="block text-sm text-text-secondary">Password
-            <input autoComplete="current-password" className="mt-1 w-full rounded-lg border border-soft-grey bg-charcoal/30 px-3 py-2 text-text-primary" name="password" onChange={(event) => setPassword(event.target.value)} required type="password" value={password} />
-          </label>
-          <button className="flex w-full items-center justify-center rounded-medium bg-champagne-gold px-4 py-3 text-sm font-semibold text-midnight-navy transition-colors hover:bg-[#B8975E] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-champagne-gold focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50" disabled={isLoading || (invitation.present && !invitation.invitationId)} type="submit">{isLoading ? "Signing in..." : "Sign in"}</button>
-        </form>
-        {invitation.present && invitation.invitationId && <p className="mt-4 text-center text-sm text-text-secondary">New to OEG Office? <Link className="text-champagne-gold hover:underline" href={`/auth/accept-invitation?invitationId=${encodeURIComponent(invitation.invitationId)}`}>Set up your invited account</Link></p>}
-        <p className="mt-5 text-center text-xs text-text-muted">Access is limited to existing accounts and administrator-approved invitations.</p>
-        <p className="mt-3 text-center text-xs text-text-muted"><Link className="text-champagne-gold hover:underline" href="/auth/password-recovery">Forgot your password?</Link></p>
+        {error && <p className="mb-4 rounded-lg border border-red-400/20 bg-red-400/10 p-3 text-sm text-red-300" role="alert">{error}</p>}
+        <GoogleSignInButton callbackURL={callbackURL} />
+        {invitation.present && invitation.invitationId && <p className="mt-4 text-center text-sm text-text-secondary">Continue with the Google account at the exact email address the administrator invited. Your access role comes from that invitation.</p>}
+        <p className="mt-5 text-center text-xs text-text-muted">Access is limited to the OEG owner, current organization members, and approved invitations.</p>
+        {invitation.present && invitation.invitationId && <p className="mt-3 text-center text-xs text-text-muted"><Link className="text-champagne-gold hover:underline" href={`/auth/accept-invitation?invitationId=${encodeURIComponent(invitation.invitationId)}`}>Review invitation details</Link></p>}
       </section>
     </main>
   )

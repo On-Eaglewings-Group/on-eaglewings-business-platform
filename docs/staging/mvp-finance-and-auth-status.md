@@ -20,11 +20,12 @@ postcondition fails, the transaction rolls the stage back. After a successful
 commit, recovery should use the verified rehearsal restore point and reviewed
 ledger; do not drop the column or improvise an inverse migration.
 
-## Invitation-only email/password sign-in
+## Invitation-only Google sign-in
 
-The sign-in page uses Better Auth email/password for existing users. Public
-signup is disabled; new collaborators must accept a pending, expiring
-administrator invitation bound to their email. The owner identity and owner
-membership are preserved. Private clean-development owner bootstrap and
-password recovery commands are documented in
+The sign-in page uses Better Auth Google OAuth. Server-side admission requires
+Google's verified exact email plus the preserved OEG owner identity, existing
+OEG membership, or a pending, unexpired OEG Office invitation. Invitees return
+from Google to the existing invitation acceptance flow, which rechecks the
+session email and lets Better Auth consume the stored role. Owner bootstrap
+and callback setup are documented in
 [`invitation-only-authentication.md`](./invitation-only-authentication.md).

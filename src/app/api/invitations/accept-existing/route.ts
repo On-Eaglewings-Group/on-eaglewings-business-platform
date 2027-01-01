@@ -32,8 +32,11 @@ export async function POST(request: Request) {
       ? (await db.select({ slug: authTables.organizations.slug }).from(authTables.organizations).where(eq(authTables.organizations.id, invitation.organizationId)).limit(1))[0]
       : undefined;
 
-    if (!invitation || invitation.status !== "pending" || invitation.expiresAt.getTime() <= Date.now() || organization?.slug !== OEG_OWNER.organizationSlug) {
+    if (!invitation || organization?.slug !== OEG_OWNER.organizationSlug || invitation.status !== "pending") {
       return Response.json({ error: "invalid_invitation" }, { status: 404, headers: NO_STORE_HEADERS });
+    }
+    if (!Number.isFinite(invitation.expiresAt.getTime()) || invitation.expiresAt.getTime() <= Date.now()) {
+      return Response.json({ error: "expired_invitation" }, { status: 410, headers: NO_STORE_HEADERS });
     }
     if (session.user.email.trim().toLowerCase() !== invitation.email.trim().toLowerCase()) {
       return Response.json({ error: "email_mismatch" }, { status: 403, headers: NO_STORE_HEADERS });

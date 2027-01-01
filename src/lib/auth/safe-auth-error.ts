@@ -20,8 +20,30 @@ export function getSafeAuthErrorMessage(
       : `For local sign-in, open ${options.localOrigin}.`;
   }
 
+  if (shape.code === "oeg_access_required") {
+    return "This Google account does not have OEG Office access. Use an invited account or contact an administrator.";
+  }
+  if (shape.code === "account_not_linked" || shape.code === "account not linked") {
+    return "This Google account could not be matched safely to an approved OEG Office account. Contact an administrator.";
+  }
+  if (shape.code === "EMAIL_NOT_VERIFIED" || shape.code === "email_not_verified") {
+    return "Google did not confirm this email address. Use a verified Google account.";
+  }
+  if (shape.code === "state_mismatch") {
+    return "The Google sign-in could not be verified. Start again from the OEG Office sign-in page.";
+  }
+  if (shape.code === "expired_invitation") {
+    return "This invitation has expired. Ask the OEG Office administrator for a new link.";
+  }
+  if (shape.code === "invalid_invitation") {
+    return "This invitation is invalid or has already been used. Ask the OEG Office administrator for a new link.";
+  }
+  if (shape.code === "email_mismatch") {
+    return "Sign in with the exact Google email address named in the invitation.";
+  }
+
   if (shape.status === 401) {
-    return "Email or password was not accepted. If you need access, contact your administrator.";
+    return "This Google sign-in was not accepted. If you need access, contact your administrator.";
   }
 
   if (shape.status === 403) {

@@ -35,7 +35,10 @@ export default function CompleteSignInPage() {
             headers: { "content-type": "application/json" },
             body: JSON.stringify({ invitationId: ids[0] }),
           })
-          if (!acceptResponse.ok) throw new Error("The invitation could not be accepted.")
+          if (!acceptResponse.ok) {
+            const failure = await acceptResponse.json().catch(() => ({})) as { error?: string }
+            throw { code: failure.error ?? "invitation_acceptance_failed", status: acceptResponse.status }
+          }
           const accepted = await acceptResponse.json() as { organizationId?: string }
           const { data: organizations, error: listError } = await authClient.organization.list()
           if (listError) throw listError

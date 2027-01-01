@@ -11,7 +11,7 @@ test("auth diagnostics keep the SQLSTATE but remove SQL, query parameters, and s
       new Error("Failed query: select * from auth.users where email=$1 params: owner@example.com token=secret-value"),
       { cause: Object.assign(new Error("relation auth.users does not exist"), { code: "42P01" }) },
     );
-    logAuthError("auth.request_failed", databaseError, { path: "/api/auth/sign-in/email" });
+    logAuthError("auth.request_failed", databaseError, { path: "/api/auth/sign-in/social" });
   } finally {
     console.error = original;
   }
@@ -21,7 +21,7 @@ test("auth diagnostics keep the SQLSTATE but remove SQL, query parameters, and s
   assert.equal(record.event, "auth.request_failed");
   assert.equal(record.error.code, "42P01");
   assert.equal(record.error.message, "An authentication database object is missing.");
-  assert.equal(record.path, "/api/auth/sign-in/email");
+  assert.equal(record.path, "/api/auth/sign-in/social");
   assert.doesNotMatch(lines[0], /owner@example\.com|secret-value|select \* from auth\.users|params:/i);
 });
 

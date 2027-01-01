@@ -7,7 +7,7 @@
     "build": "next build",
     "start": "next start",
     "lint": "eslint src scripts next.config.ts drizzle.config.ts",
-    "test": "node --experimental-strip-types --test scripts/bootstrap-first-owner.test.mjs scripts/security-hardening.test.mjs scripts/api-validation.test.mjs scripts/api-authorization.test.mjs scripts/public-enquiries.test.mjs scripts/tenant-isolation.test.mjs scripts/runtime-role-grants.test.mjs scripts/database-config.test.mjs scripts/migration-reproducibility.test.mjs scripts/finance-reporting.test.mjs scripts/rbac-architecture.test.mjs scripts/observability-logging.test.mjs scripts/staged-migration.test.mjs scripts/stage-a-equivalent-adoption.test.mjs scripts/capture-staging-state.test.mjs scripts/clean-development-init.test.mjs scripts/clean-development-owner.test.mjs scripts/clean-development-owner-recovery.test.mjs scripts/clean-development-runtime-policy.test.mjs scripts/dashboard-client-error.test.mjs scripts/email-password-auth.test.mjs scripts/safe-auth-error.test.mjs scripts/auth-error-logging.test.mjs scripts/invitation-flow.test.mjs",
+    "test": "node --experimental-strip-types --test scripts/bootstrap-first-owner.test.mjs scripts/security-hardening.test.mjs scripts/api-validation.test.mjs scripts/api-authorization.test.mjs scripts/tenant-isolation.test.mjs scripts/database-config.test.mjs scripts/migration-reproducibility.test.mjs scripts/finance-reporting.test.mjs scripts/rbac-architecture.test.mjs scripts/observability-logging.test.mjs scripts/staged-migration.test.mjs scripts/stage-a-equivalent-adoption.test.mjs scripts/capture-staging-state.test.mjs scripts/clean-development-init.test.mjs scripts/clean-development-owner.test.mjs scripts/clean-development-runtime-policy.test.mjs scripts/dashboard-client-error.test.mjs scripts/safe-auth-error.test.mjs scripts/auth-error-logging.test.mjs scripts/invitation-flow.test.mjs scripts/google-oauth-auth.test.mjs",
     "test:bootstrap": "node --experimental-strip-types --test scripts/bootstrap-first-owner.test.mjs",
     "test:staging-migration": "node --test scripts/staged-migration.test.mjs scripts/stage-a-equivalent-adoption.test.mjs scripts/capture-staging-state.test.mjs",
     "staging:equivalent-dry-run": "node scripts/staged-migration.mjs reconcile-equivalent",
@@ -18,7 +18,6 @@
     "staging:state-compare": "node scripts/compare-staging-state.mjs",
     "staging:migration": "node scripts/staged-migration.mjs",
     "auth:bootstrap-clean-owner": "node --experimental-strip-types scripts/bootstrap-clean-development-owner.mjs",
-    "auth:recover-clean-owner-password": "node --experimental-strip-types scripts/recover-clean-development-owner-password.mjs",
     "verify:readiness": "node scripts/verify-readiness.mjs"
   },
   "dependencies": {

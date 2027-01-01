@@ -18,17 +18,15 @@ export function useOegAuth() {
   const { data: sessionData, isPending, error: sessionError } = authClient.useSession();
   const [actionError, setActionError] = useState<Error | null>(null);
 
-  const signIn = useCallback(async (email: string, password: string) => {
-      setActionError(null);
-      const { error } = await authClient.signIn.email({
-        email,
-        password,
-        callbackURL: "/auth/complete",
-      });
-      if (error) {
-        setActionError(new Error(error.message || "Sign in failed"));
-      }
-    }, []);
+  const signIn = useCallback(async (callbackURL = "/auth/complete") => {
+    setActionError(null);
+    const { error } = await authClient.signIn.social({
+      provider: "google",
+      callbackURL,
+      errorCallbackURL: "/auth/signin?error=oauth_failed",
+    });
+    if (error) setActionError(new Error(error.message || "Google sign-in failed"));
+  }, []);
 
   const signOut = useCallback(async () => {
     setActionError(null);

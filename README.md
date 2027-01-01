@@ -23,25 +23,28 @@ Set `OEG_CLEAN_DEVELOPMENT_APP_DATABASE_URL` and `BETTER_AUTH_SECRET` in the
 untracked `.env.local` file before starting the application. Local application
 runtime and Vercel Preview both require the least-privilege app-role URL. The
 broader operator URL is never selected by application runtime.
+`GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` must also be supplied privately
+for Google sign-in; neither value is stored in the repository.
 Non-production code refuses to use `DATABASE_URL`; the pinned clean-development
 runtime URL is preferred and the inherited rehearsal runtime URL remains only
 an explicit staging fallback. Do not put production credentials in local
 files. The canonical sign-in origin is `http://localhost:3000`; do not use
 `127.0.0.1` or a different port.
 
-Authentication uses Better Auth email/password sign-in. Public registration is
-disabled. New users can only be created by the private, same-origin invitation
-acceptance route after an administrator-created invitation is checked for its
-stored email, pending status, expiry, organization and database-assigned role.
-Every organization-scoped API independently verifies membership and role before
-reading or writing data.
+Authentication uses Better Auth Google sign-in. Google must assert a verified
+email, and a server-side Better Auth hook admits only the fixed OEG owner, an
+existing OEG member, or an exact email with a pending, unexpired OEG Office
+invitation. Public registration is unavailable to unapproved identities.
+Invitation acceptance rechecks the invitation and authenticated email before
+Better Auth creates the stored-role membership. Every organization-scoped API
+independently verifies membership and role before reading or writing data.
 
-The fixed OEG owner is established or recovered only through local,
-clean-development Better Auth commands: `npm run auth:bootstrap-clean-owner`
-for a verified empty auth state, or `npm run auth:recover-clean-owner-password`
-for the exact existing owner and owner membership. Both require explicit
-confirmation flags and the pinned clean-development runtime database. They do
-not use the old rehearsal connection. See
+The fixed OEG owner is provisioned only through the local clean-development
+Better Auth bootstrap command `npm run auth:bootstrap-clean-owner` for a
+verified empty auth state. It requires explicit confirmation flags and the
+pinned clean-development runtime database.
+The owner then signs in with the same verified Google email to link the
+preserved user identity. It does not use the old rehearsal connection. See
 [`docs/staging/invitation-only-authentication.md`](./docs/staging/invitation-only-authentication.md).
 
 ## Checks

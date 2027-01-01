@@ -18,9 +18,6 @@ const PUBLIC_ROUTES = new Set([
   path.join(apiRoot, "public", "enquiries", "route.ts"),
   path.join(apiRoot, "auth", "config", "route.ts"),
 ]);
-const INVITATION_ROUTES = new Set([
-  path.join(apiRoot, "invitations", "accept", "route.ts"),
-]);
 async function collectRouteFiles(dir) {
   const entries = await readdir(dir, { withFileTypes: true });
   const files = [];
@@ -39,7 +36,7 @@ const applicationRoutes = (await collectRouteFiles(apiRoot)).filter(
   (file) => !AUTH_BYPASS.has(file),
 );
 const protectedRouteFiles = applicationRoutes.filter(
-  (file) => !PUBLIC_ROUTES.has(file) && !INVITATION_ROUTES.has(file),
+  (file) => !PUBLIC_ROUTES.has(file),
 );
 
 const MUTATING = ["POST", "PUT", "PATCH", "DELETE"];
@@ -62,17 +59,6 @@ test("every protected API route enforces a server-side identity check", async ()
       `${relative} must verify the caller (requireActiveOrganization) or the session before touching data.`,
     );
   }
-});
-
-test("the anonymous invitation route is same-origin and authorizes only a locked pending invitation", async () => {
-  const file = path.join(apiRoot, "invitations", "accept", "route.ts");
-  const source = await readFile(file, "utf8");
-  assert.match(source, /requireSameOrigin\(request\)/);
-  assert.match(source, /\.for\("update"\)/);
-  assert.match(source, /validateInvitationAcceptance/);
-  assert.match(source, /organization\/accept-invitation/);
-  assert.match(source, /db\.transaction/);
-  assert.doesNotMatch(source, /readEnumField\(body,\s*["']role/);
 });
 
 test("accepting an invitation for an existing account requires its matching Better Auth session", async () => {
@@ -104,13 +90,23 @@ test("the public enquiry route is explicitly anonymous and keeps its controls", 
   assert.match(source, /pg_advisory_xact_lock/);
 });
 
-test("public auth configuration reports email/password readiness without credentials", async () => {
+test("public auth configuration reports Google readiness without credentials", async () => {
   const file = path.join(apiRoot, "auth", "config", "route.ts");
   assert.ok(applicationRoutes.includes(file));
   const source = await readFile(file, "utf8");
-  assert.match(source, /emailAndPasswordEnabled/);
+  assert.match(source, /googleSignInEnabled/);
   assert.match(source, /publicRegistrationEnabled/);
   assert.doesNotMatch(source, /clientSecret|clientId|process\.env\.GOOGLE_/);
+});
+
+test("the session-bound invitation acceptance endpoint validates the matching identity and origin", async () => {
+  const file = path.join(apiRoot, "invitations", "accept-existing", "route.ts");
+  const source = await readFile(file, "utf8");
+  assert.match(source, /requireSameOrigin\(request\)/);
+  assert.match(source, /auth\.api\.getSession/);
+  assert.match(source, /invitation\.status !== "pending"/);
+  assert.match(source, /invitation\.expiresAt\.getTime\(\) <= Date\.now\(\)/);
+  assert.match(source, /auth\.api\.acceptInvitation/);
 });
 
 test("every mutating API handler enforces a same-origin check", async () => {
